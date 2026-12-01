@@ -248,7 +248,10 @@ QToolBar* Gui2DWindow::createMeshToolbar(QWidget* leftPanel)
     meshToolbar->addWidget(meshLabel);
     meshToolbar->addSeparator();
 
-    meshToolbar->addAction("Generate Mesh")->setEnabled(false); // placeholder
+    generateMeshAction_ = meshToolbar->addAction("Generate Mesh");
+    generateMeshAction_->setEnabled(false);
+    connect(generateMeshAction_, &QAction::triggered,
+            this, &Gui2DWindow::generate_compute_mesh);
     auto* showMeshAction = meshToolbar->addAction("Show Mesh");
     showMeshAction->setObjectName("showMeshVisibility");
     showMeshAction->setCheckable(true);
@@ -628,11 +631,34 @@ void Gui2DWindow::finalizeGeometryForWorkflow()
         return;
     }
     geometryFinalized_ = true;
+    updateGenerateMeshAction();
     refreshGeometryLoopsTree();
     computeMeshNode_->setDisabled(false);
     computeMeshNode_->setExpanded(true);
     outputText_->append(QString("Finalize Geom: %1 loops, %2 half-edges.")
         .arg(finalizedGeometry_.loopCount()).arg(finalizedGeometry_.halfEdgeCount()));
+}
+
+void Gui2DWindow::generate_compute_mesh()
+{
+    if (!geometryFinalized_ || regionSeeds_.empty())
+        return;
+
+
+    if (!computeMesh_.computeMesh(finalizedGeometry_))
+    {
+        outputText_->append("Compute Mesh failed:");
+        return;
+    }
+
+    outputText_->append("Launching Meshing...");
+    outputText_->append("Computing regions...");
+}
+
+void Gui2DWindow::updateGenerateMeshAction()
+{
+    if (generateMeshAction_)
+        generateMeshAction_->setEnabled(geometryFinalized_ && !regionSeeds_.empty());
 }
 
 void Gui2DWindow::invalidateFinalizedGeometry()
@@ -642,6 +668,7 @@ void Gui2DWindow::invalidateFinalizedGeometry()
     clearGeometryPartHighlight();
     clearRegionHighlight();
     geometryFinalized_ = false;
+    updateGenerateMeshAction();
     if (geometryLoopsNode_)
     {
         delete geometryLoopsNode_;
@@ -2832,6 +2859,7 @@ void Gui2DWindow::createRegion()
                              QPointF(x->value(), y->value()),
                              static_cast<RegionType>(type->currentIndex())};
         regionSeeds_.push_back(std::move(candidate));
+        updateGenerateMeshAction();
         refreshRegionsTree();
         dialog->accept();
     });

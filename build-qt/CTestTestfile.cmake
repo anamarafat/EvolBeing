@@ -5,10 +5,10 @@
 # This file includes the relevant testing commands required for 
 # testing this directory and lists subdirectories to be tested as well.
 add_test([=[Geometry2DTests]=] "C:/Dev/EvolBeing/EvolBeing_Gen_alpha/build-qt/Geometry2DTests.exe")
-set_tests_properties([=[Geometry2DTests]=] PROPERTIES  _BACKTRACE_TRIPLES "C:/Dev/EvolBeing/EvolBeing_Gen_alpha/CMakeLists.txt;48;add_test;C:/Dev/EvolBeing/EvolBeing_Gen_alpha/CMakeLists.txt;0;")
+set_tests_properties([=[Geometry2DTests]=] PROPERTIES  _BACKTRACE_TRIPLES "C:/Dev/EvolBeing/EvolBeing_Gen_alpha/CMakeLists.txt;49;add_test;C:/Dev/EvolBeing/EvolBeing_Gen_alpha/CMakeLists.txt;0;")
 add_test([=[Geometry2DStage4Tests]=] "C:/Dev/EvolBeing/EvolBeing_Gen_alpha/build-qt/Geometry2DStage4Tests.exe")
-set_tests_properties([=[Geometry2DStage4Tests]=] PROPERTIES  _BACKTRACE_TRIPLES "C:/Dev/EvolBeing/EvolBeing_Gen_alpha/CMakeLists.txt;51;add_test;C:/Dev/EvolBeing/EvolBeing_Gen_alpha/CMakeLists.txt;0;")
+set_tests_properties([=[Geometry2DStage4Tests]=] PROPERTIES  _BACKTRACE_TRIPLES "C:/Dev/EvolBeing/EvolBeing_Gen_alpha/CMakeLists.txt;52;add_test;C:/Dev/EvolBeing/EvolBeing_Gen_alpha/CMakeLists.txt;0;")
 add_test([=[Geometry2DPointerTests]=] "C:/Dev/EvolBeing/EvolBeing_Gen_alpha/build-qt/Geometry2DPointerTests.exe")
-set_tests_properties([=[Geometry2DPointerTests]=] PROPERTIES  _BACKTRACE_TRIPLES "C:/Dev/EvolBeing/EvolBeing_Gen_alpha/CMakeLists.txt;56;add_test;C:/Dev/EvolBeing/EvolBeing_Gen_alpha/CMakeLists.txt;0;")
+set_tests_properties([=[Geometry2DPointerTests]=] PROPERTIES  _BACKTRACE_TRIPLES "C:/Dev/EvolBeing/EvolBeing_Gen_alpha/CMakeLists.txt;57;add_test;C:/Dev/EvolBeing/EvolBeing_Gen_alpha/CMakeLists.txt;0;")
 add_test([=[Geometry2DMergeTests]=] "C:/Dev/EvolBeing/EvolBeing_Gen_alpha/build-qt/Geometry2DMergeTests.exe")
-set_tests_properties([=[Geometry2DMergeTests]=] PROPERTIES  _BACKTRACE_TRIPLES "C:/Dev/EvolBeing/EvolBeing_Gen_alpha/CMakeLists.txt;61;add_test;C:/Dev/EvolBeing/EvolBeing_Gen_alpha/CMakeLists.txt;0;")
+set_tests_properties([=[Geometry2DMergeTests]=] PROPERTIES  _BACKTRACE_TRIPLES "C:/Dev/EvolBeing/EvolBeing_Gen_alpha/CMakeLists.txt;62;add_test;C:/Dev/EvolBeing/EvolBeing_Gen_alpha/CMakeLists.txt;0;")

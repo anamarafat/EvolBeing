@@ -1,4 +1,4 @@
-#include "MainWindow.hpp"
+#include "Gui2DWindow.hpp"
 #include <QApplication>
 
 int main(int argc, char* argv[])
@@ -6,10 +6,8 @@ int main(int argc, char* argv[])
     /* Code to invoke QT*/
     QApplication app(argc, argv);
 
-    MainWindow window;
+    Gui2DWindow window;
     window.show();
 
     return app.exec();
-
-    return 0;
 }

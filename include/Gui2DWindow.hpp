@@ -2,6 +2,7 @@
 
 #include "CartesianGrid.hpp"
 #include "Geometry2D.hpp"
+#include "ComputeMesh2D.hpp"
 
 #include <QMainWindow>
 #include <QAction>
@@ -64,6 +65,8 @@ class Gui2DWindow : public QMainWindow
         void setupWorkflowPanel(QWidget* central, QHBoxLayout* mainLayout);
         void setupWorkflowTree(QWidget* panel);
         void finalizeGeometryForWorkflow();
+        void generate_compute_mesh();
+        void updateGenerateMeshAction();
         void invalidateFinalizedGeometry();
         void refreshGeometryLoopsTree();
         void refreshLoopHighlight();
@@ -77,10 +80,14 @@ class Gui2DWindow : public QMainWindow
 
         bool geometryFinalized_ = false;
         QAction* finalizeGeometryAction_ = nullptr;
+        QAction* generateMeshAction_ = nullptr;
         QAction* connectNodesAction_ = nullptr;
         geom::CartesianGrid grid_;
         geom::Geometry2D geometry_;
         geom::FinalizedGeometry2D finalizedGeometry_;
+
+        /* Mesh computation */
+        geom::ComputeMesh2D computeMesh_;
 
         std::vector<geom::Geometry2D> undoHistory_, redoHistory_;
         void checkpoint(bool topologyChanged = true);

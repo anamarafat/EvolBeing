@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <utility>
 #include <queue>
+#include <set>
 
 namespace geom
 {
@@ -737,6 +738,141 @@ namespace geom
                 errors.push_back("Invalid thread membership in polyline " + std::to_string(p.id));
         }
         return errors;
+    }
+
+    std::optional<GeometryVertexID> Geometry2D::findCoincidentVertex(double x, double y) const
+    {
+        for (const auto& v : vertices_)
+            if (!v.deleted && v.x == x && v.y == y) return v.id;
+        return std::nullopt;
+    }
+
+    bool Geometry2D::mergeVertices(double tolerance, std::size_t& merged,
+                                   std::string& error)
+    {
+        merged = 0;
+        error.clear();
+        if (!std::isfinite(tolerance) || tolerance < 0.0)
+        { error = "Invalid merge tolerance."; return false; }
+        const auto issues = validate();
+        if (!issues.empty()) { error = issues.front(); return false; }
+
+        using Vertex = GeometryVertex2D;
+        using Bucket = std::pair<std::int64_t, std::int64_t>;
+        struct BucketHash
+        {
+            std::size_t operator()(const Bucket& b) const noexcept
+            {
+                const auto a = std::hash<std::int64_t>{}(b.first);
+                const auto c = std::hash<std::int64_t>{}(b.second);
+                return a ^ (c + (a << 6) + (a >> 2));
+            }
+        };
+        std::unordered_map<Bucket, std::vector<Vertex*>, BucketHash> buckets;
+        struct CoordinateHash
+        {
+            std::size_t operator()(const std::pair<double, double>& p) const noexcept
+            {
+                const auto a = std::hash<double>{}(p.first);
+                const auto b = std::hash<double>{}(p.second);
+                return a ^ (b + (a << 6) + (a >> 2));
+            }
+        };
+        std::unordered_map<std::pair<double, double>, Vertex*, CoordinateHash> exact;
+        std::unordered_map<Vertex*, Vertex*> replacement;
+
+        // Storage order is ID order. Only surviving vertices enter the buckets.
+        for (auto& v : vertices_)
+        {
+            if (v.deleted) 
+                continue;
+            if (!std::isfinite(v.x) || !std::isfinite(v.y))
+            { error = "Non-finite vertex coordinates."; return false; }
+            
+            Vertex* survivor = nullptr;
+            if (tolerance == 0.0)   
+            {
+                const auto [it, inserted] = exact.emplace(std::pair{v.x, v.y}, &v);
+                if (!inserted) survivor = it->second;
+            }
+            else
+            {
+                const double i = std::floor(v.x / tolerance);
+                const double j = std::floor(v.y / tolerance);
+                // Conservative bound leaves room for neighbour offsets and conversion.
+                if (!(std::abs(i) < 1.0e15 && std::abs(j) < 1.0e15))
+                { error = "Merge tolerance too small for coordinate range."; return false; }
+                const Bucket key{static_cast<std::int64_t>(i), static_cast<std::int64_t>(j)};
+                
+                for (int dy = -1; dy <= 1; ++dy)
+                {
+                    for (int dx = -1; dx <= 1; ++dx)
+                    {
+                        const auto it = buckets.find({key.first + dx, key.second + dy});
+                        
+                        if (it == buckets.end()) 
+                            continue;
+
+                        for (auto* candidate : it->second)
+                            if (std::hypot(v.x - candidate->x, v.y - candidate->y) <= tolerance &&
+                                (!survivor || candidate->id < survivor->id))
+                                survivor = candidate;
+                    }
+                }
+                if (!survivor) buckets[key].push_back(&v);
+            }
+            if (survivor) replacement.emplace(&v, survivor);
+        }
+        if (replacement.empty()) 
+            return true;
+
+        const auto mapped = [&replacement](Vertex* v) 
+        {
+            const auto it = replacement.find(v);
+            return it == replacement.end() ? v : it->second;
+        };
+        // Preflight: no changes until all proposed connectivity is checked.
+        std::set<std::pair<GeometryVertexID, GeometryVertexID>> edgePairs;
+        for (const auto& e : edges_)
+        {
+            if (e.deleted) continue;
+            auto* a = mapped(e.vertex0);
+            auto* b = mapped(e.vertex1);
+            if (a == b || (a->x == b->x && a->y == b->y))
+            { error = "Merge would collapse edge " + std::to_string(e.id); return false; }
+            if (!edgePairs.emplace(std::min(a->id,b->id), std::max(a->id,b->id)).second)
+            { error = "Merge would leave duplicate physical edges."; return false; }
+        }
+        for (const auto& p : polylines_)
+        {
+            if (p.deleted || p.vertices.empty()) continue;
+            const bool closes = !p.closed && p.vertices.size() > 1 &&
+                mapped(p.vertices.front()) == mapped(p.vertices.back());
+            if (closes && p.vertices.size() < 4)
+            { error = "Merge would create a closed polyline with fewer than three vertices."; return false; }
+            std::unordered_set<Vertex*> seen;
+            const auto n = p.vertices.size() - (closes ? 1 : 0);
+            for (std::size_t k = 0; k < n; ++k)
+                if (!seen.insert(mapped(p.vertices[k])).second)
+                { error = "Merge would leave repeated vertices in polyline " + std::to_string(p.id); return false; }
+        }
+        for (auto& e : edges_)
+        {
+            if (e.deleted) continue;
+            e.vertex0 = mapped(e.vertex0);
+            e.vertex1 = mapped(e.vertex1);
+        }
+        for (auto& p : polylines_)
+        {
+            if (p.deleted) continue;
+            for (auto*& v : p.vertices) v = mapped(v);
+            if (!p.closed && p.vertices.size() > 1 && p.vertices.front() == p.vertices.back())
+            { p.vertices.pop_back(); p.closed = true; }
+        }
+        for (const auto& entry : replacement)
+            entry.first->deleted = true;
+        merged = replacement.size();
+        return true;
     }
 
     bool Geometry2D::moveVertex(GeometryVertexID id, double x, double y)

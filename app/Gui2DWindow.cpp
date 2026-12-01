@@ -224,6 +224,7 @@ void Gui2DWindow::setupMenus()
 
     auto* editMenu = menuBar()->addMenu("Edit");
     editMenu->addAction("Scale Geometry...", this, &Gui2DWindow::scaleGeometry);
+    editMenu->addAction("Merge Vertices...", this, [this]() { mergeGeometryVertices(); });
     auto* undoAction = editMenu->addAction("Undo", this, &Gui2DWindow::undoGeometry);
     undoAction->setShortcut(QKeySequence::Undo);
     auto* redoAction = editMenu->addAction("Redo", this, &Gui2DWindow::redoGeometry);
@@ -577,10 +578,47 @@ void Gui2DWindow::setupWorkflowTree(QWidget* panel)
 
 }
 
+void Gui2DWindow::mergeGeometryVertices()
+{
+    bool ok = false;
+    const double tolerance = QInputDialog::getDouble(this, "Merge Vertices",
+        "Tolerance (geometry units; zero = exact coincidence)", 0.0, 0.0, 1e12, 12, &ok);
+    if (!ok) return;
+    finishDrawing();
+    mergeGeometryVertices(tolerance);
+}
+
+bool Gui2DWindow::mergeGeometryVertices(double tolerance)
+{
+    // Snapshot for undo, but keep the actual geometry objects in place.
+    geom::Geometry2D before = geometry_;
+    invalidateFinalizedGeometry();
+    std::size_t merged = 0;
+    std::string error;
+    if (!geometry_.mergeVertices(tolerance, merged, error))
+    {
+        outputText_->append(QString("Merge rejected: %1").arg(QString::fromStdString(error).toHtmlEscaped()));
+        return false;
+    }
+    if (merged != 0)
+    {
+        undoHistory_.push_back(std::move(before));
+        if (undoHistory_.size() > 80) undoHistory_.erase(undoHistory_.begin());
+        redoHistory_.clear();
+        selectedGeometryVertex_.reset();
+        selectedGeometryEdge_.reset();
+        selectedGeometryPolyline_.reset();
+        redrawGeometry();
+    }
+    outputText_->append(QString("Merged %1 vertices.").arg(static_cast<qulonglong>(merged)));
+    return true;
+}
+
 void Gui2DWindow::finalizeGeometryForWorkflow()
 {
     finishDrawing();
     invalidateFinalizedGeometry();
+    if (!mergeGeometryVertices(0.0)) return;
     if (!finalizedGeometry_.finalize(geometry_))
     {
         outputText_->append("Finalize Geom failed:");
@@ -1315,8 +1353,12 @@ void Gui2DWindow::handleDrawingClick(
 
     // Add a vertex to the geometry data model
     if (activePolyline_ && !geometry_.polylines().at(*activePolyline_).vertices.empty()) checkpoint();
-    const auto vertexID = geometry_.addVertex(
-        scenePos.x(), scenePos.y());
+    auto existing = geometry_.findCoincidentVertex(scenePos.x(), scenePos.y());
+    // Keep the existing explicit closure workflow for the current polyline.
+    if (existing)
+        for (const auto* v : geometry_.polylines().at(*activePolyline_).vertices)
+            if (v->id == *existing) { existing.reset(); break; }
+    const auto vertexID = existing ? *existing : geometry_.addVertex(scenePos.x(), scenePos.y());
 
     geometry_.appendVertexToPolyline(
         *activePolyline_, vertexID);
@@ -2149,6 +2191,7 @@ QPointF Gui2DWindow::nearestMeshNode(const QPointF& point) const
 void Gui2DWindow::applySnap()
 {
     if (!grid_.nodeCount()) { outputText_->append("Snap: generate a mesh first."); return; }
+    finishDrawing();
     std::vector<geom::GeometryVertexID> ids;
     if (snapAllAction_->isChecked())
     {
@@ -2193,8 +2236,24 @@ void Gui2DWindow::applySnap()
             return;
         }
     }
-    if (!moves.empty()) checkpoint();
+    if (moves.empty()) return;
+    // Test the complete snap-and-merge on a copy before changing live geometry.
+    geom::Geometry2D trial = geometry_;
+    for (const auto& m : moves) trial.moveVertex(m.first, m.second.x(), m.second.y());
+    std::size_t merged = 0;
+    std::string error;
+    if (!trial.mergeVertices(0.0, merged, error))
+    {
+        outputText_->append(QString("Snap rejected: %1").arg(QString::fromStdString(error).toHtmlEscaped()));
+        return;
+    }
+    checkpoint();
     for (const auto& m : moves) geometry_.moveVertex(m.first, m.second.x(), m.second.y());
+    geometry_.mergeVertices(0.0, merged, error);
+    selectedGeometryVertex_.reset();
+    selectedGeometryEdge_.reset();
+    selectedGeometryPolyline_.reset();
+    outputText_->append(QString("Merged %1 vertices after snap.").arg(static_cast<qulonglong>(merged)));
     redrawGeometry();
     outputText_->append(QString("Snapped %1 geometry vertices to nearest mesh nodes.").arg(moves.size()));
 }

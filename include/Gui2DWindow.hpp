@@ -89,6 +89,8 @@ class Gui2DWindow : public QMainWindow
         void saveGeometry();
         void loadGeometry();
         void scaleGeometry();
+        void mergeGeometryVertices();
+        bool mergeGeometryVertices(double tolerance);
         void connectNodesClick(const QPointF& pos);
         std::optional<geom::GeometryVertexID> connectStart_;
         QString geometryFilePath_;

@@ -251,6 +251,10 @@ namespace geom
         // Edits preserve existing IDs. New split components receive new IDs.
         bool deleteVertex(GeometryVertexID id);
         bool moveVertex(GeometryVertexID id, double x, double y);
+        // Returns false without changing connectivity if the proposed merge is unsafe.
+        bool mergeVertices(double tolerance, std::size_t& merged,
+                           std::string& error);
+        std::optional<GeometryVertexID> findCoincidentVertex(double x, double y) const;
         bool deleteEdge(GeometryEdgeID id);
         bool isVertexActive(GeometryVertexID id) const noexcept;
         bool isEdgeActive(GeometryEdgeID id) const noexcept;

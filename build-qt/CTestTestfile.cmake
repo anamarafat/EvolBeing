@@ -10,3 +10,5 @@ add_test([=[Geometry2DStage4Tests]=] "C:/Dev/EvolBeing/EvolBeing_Gen_alpha/build
 set_tests_properties([=[Geometry2DStage4Tests]=] PROPERTIES  _BACKTRACE_TRIPLES "C:/Dev/EvolBeing/EvolBeing_Gen_alpha/CMakeLists.txt;51;add_test;C:/Dev/EvolBeing/EvolBeing_Gen_alpha/CMakeLists.txt;0;")
 add_test([=[Geometry2DPointerTests]=] "C:/Dev/EvolBeing/EvolBeing_Gen_alpha/build-qt/Geometry2DPointerTests.exe")
 set_tests_properties([=[Geometry2DPointerTests]=] PROPERTIES  _BACKTRACE_TRIPLES "C:/Dev/EvolBeing/EvolBeing_Gen_alpha/CMakeLists.txt;56;add_test;C:/Dev/EvolBeing/EvolBeing_Gen_alpha/CMakeLists.txt;0;")
+add_test([=[Geometry2DMergeTests]=] "C:/Dev/EvolBeing/EvolBeing_Gen_alpha/build-qt/Geometry2DMergeTests.exe")
+set_tests_properties([=[Geometry2DMergeTests]=] PROPERTIES  _BACKTRACE_TRIPLES "C:/Dev/EvolBeing/EvolBeing_Gen_alpha/CMakeLists.txt;61;add_test;C:/Dev/EvolBeing/EvolBeing_Gen_alpha/CMakeLists.txt;0;")

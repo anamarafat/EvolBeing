@@ -103,15 +103,6 @@ class Gui2DWindow : public QMainWindow
         QString geometryFilePath_;
 
 
-        enum class RegionType { Live, Dead, Obstacle };
-        struct RegionSeed {
-            std::uint32_t id;
-            QString name;
-            QPointF vertex;
-            RegionType type;
-        };
-        std::vector<RegionSeed> regionSeeds_;
-        std::uint32_t nextRegionId_ = 1;
         QTreeWidgetItem* computeMeshNode_ = nullptr;
         QTreeWidgetItem* regionsNode_ = nullptr;
         std::optional<std::uint32_t> highlightedRegionId_;

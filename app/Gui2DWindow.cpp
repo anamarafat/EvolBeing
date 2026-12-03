@@ -95,6 +95,14 @@ Gui2DWindow::Gui2DWindow(QWidget* parent)
 
     setupWorkflowPanel(central, mainLayout);
     setCentralWidget(central);
+
+    computeMesh_.setLogger(
+        [this](const std::string& message)
+        {
+            outputText_->append(QString::fromStdString(message));
+        }
+    );
+
 }
 
 void Gui2DWindow::applySimulationTheme()
@@ -641,7 +649,7 @@ void Gui2DWindow::finalizeGeometryForWorkflow()
 
 void Gui2DWindow::generate_compute_mesh()
 {
-    if (!geometryFinalized_ || regionSeeds_.empty())
+    if (!geometryFinalized_ || computeMesh_.regionSeeds().empty())
         return;
 
 
@@ -658,7 +666,7 @@ void Gui2DWindow::generate_compute_mesh()
 void Gui2DWindow::updateGenerateMeshAction()
 {
     if (generateMeshAction_)
-        generateMeshAction_->setEnabled(geometryFinalized_ && !regionSeeds_.empty());
+        generateMeshAction_->setEnabled(geometryFinalized_ && !computeMesh_.regionSeeds().empty());
 }
 
 void Gui2DWindow::invalidateFinalizedGeometry()
@@ -2748,14 +2756,14 @@ void Gui2DWindow::toggleRegionHighlight(std::uint32_t id)
         return;
     }
     clearRegionHighlight();
-    auto it = std::find_if(regionSeeds_.begin(), regionSeeds_.end(),
-        [id](const RegionSeed& r) { return r.id == id; });
-    if (it == regionSeeds_.end()) return;
+    auto it = std::find_if(computeMesh_.regionSeeds().begin(), computeMesh_.regionSeeds().end(),
+        [id](const geom::RegionSeed& r) { return r.id == id; });
+    if (it == computeMesh_.regionSeeds().end()) return;
 
     // The only region marker: created on selection, deleted on deselection.
     regionSeedHighlight_ = scene_->addEllipse(-5, -5, 10, 10,
         QPen(Qt::magenta, 2), QBrush(Qt::yellow));
-    regionSeedHighlight_->setPos(it->vertex);
+    regionSeedHighlight_->setPos(it->vertex.x, it->vertex.y);
     regionSeedHighlight_->setZValue(2000);
     regionSeedHighlight_->setFlag(QGraphicsItem::ItemIgnoresTransformations);
     highlightedRegionId_ = id;
@@ -2767,15 +2775,15 @@ void Gui2DWindow::refreshRegionsTree()
     // Do not destroy the highlight when rebuilding the tree.
     while (regionsNode_->childCount() > 0)
         delete regionsNode_->takeChild(0);
-    for (const auto& region : regionSeeds_) {
+    for (const auto& region : computeMesh_.regionSeeds()) {
         auto* item = new QTreeWidgetItem(regionsNode_);
-        item->setText(0, QString("%1 (%2)").arg(region.name,
-            region.type == RegionType::Live ? "Live" :
-            region.type == RegionType::Dead ? "Dead" : "Obstacle"));
+        item->setText(0, QString("%1 (%2)").arg(QString::fromStdString(region.name),
+            region.type == geom::RegionSeedType::Live ? "Live" :
+            region.type == geom::RegionSeedType::Dead ? "Dead" : "Obstacle"));
         item->setData(0, Qt::UserRole, "region");
         item->setData(0, Qt::UserRole + 1, region.id);
         item->setToolTip(0, QString("Seed: (%1, %2)")
-            .arg(region.vertex.x()).arg(region.vertex.y()));
+            .arg(region.vertex.x).arg(region.vertex.y));
     }
     regionsNode_->setExpanded(true);
 }
@@ -2788,7 +2796,7 @@ void Gui2DWindow::createRegion()
     dialog->setWindowTitle("New Region");
     auto* layout = new QVBoxLayout(dialog);
     auto* form = new QFormLayout();
-    auto* name = new QLineEdit(QString("Region %1").arg(nextRegionId_), dialog);
+    auto* name = new QLineEdit(QString("Region %1").arg(computeMesh_.nextRegionId()), dialog);
     
     auto* x = new QDoubleSpinBox(dialog);
     auto* y = new QDoubleSpinBox(dialog);
@@ -2855,10 +2863,10 @@ void Gui2DWindow::createRegion()
             QMessageBox::warning(dialog, "Region", "Enter a region name.");
             return;
         }
-        RegionSeed candidate{nextRegionId_++, name->text().trimmed(),
-                             QPointF(x->value(), y->value()),
-                             static_cast<RegionType>(type->currentIndex())};
-        regionSeeds_.push_back(std::move(candidate));
+        geom::RegionSeed candidate{computeMesh_.allocateRegionId(), name->text().trimmed().toStdString(),
+                             {x->value(), y->value()},
+                             static_cast<geom::RegionSeedType>(type->currentIndex())};
+        computeMesh_.regionSeeds().push_back(std::move(candidate));
         updateGenerateMeshAction();
         refreshRegionsTree();
         dialog->accept();
@@ -2878,16 +2886,16 @@ void Gui2DWindow::createRegion()
 
 void Gui2DWindow::editRegion(std::uint32_t id)
 {
-    auto it = std::find_if(regionSeeds_.begin(), regionSeeds_.end(),
-        [id](const RegionSeed& r) { return r.id == id; });
-    if (it == regionSeeds_.end()) return;
+    auto it = std::find_if(computeMesh_.regionSeeds().begin(), computeMesh_.regionSeeds().end(),
+        [id](const geom::RegionSeed& r) { return r.id == id; });
+    if (it == computeMesh_.regionSeeds().end()) return;
 
     auto* dialog = new QDialog(this);
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     dialog->setWindowTitle("Region Properties");
     auto* layout = new QVBoxLayout(dialog);
     auto* form = new QFormLayout();
-    auto* name = new QLineEdit(it->name, dialog);
+    auto* name = new QLineEdit(QString::fromStdString(it->name), dialog);
     auto* x = new QDoubleSpinBox(dialog);
     auto* y = new QDoubleSpinBox(dialog);
     for (auto* spin : {x, y}) { spin->setRange(-1e9, 1e9); spin->setDecimals(6); }
@@ -2918,8 +2926,8 @@ void Gui2DWindow::editRegion(std::uint32_t id)
     connect(y, QOverload<double>::of(&QDoubleSpinBox::valueChanged),
             dialog, updatePreview);
 
-    x->setValue(it->vertex.x());
-    y->setValue(it->vertex.y());
+    x->setValue(it->vertex.x);
+    y->setValue(it->vertex.y);
     auto* type = new QComboBox(dialog);
     type->addItems({"Live", "Dead", "Obstacle"});
     type->setCurrentIndex(static_cast<int>(it->type));
@@ -2954,12 +2962,12 @@ void Gui2DWindow::editRegion(std::uint32_t id)
             QMessageBox::warning(dialog, "Region", "Enter a region name.");
             return;
         }
-        auto found = std::find_if(regionSeeds_.begin(), regionSeeds_.end(),
-            [id](const RegionSeed& r) { return r.id == id; });
-        if (found == regionSeeds_.end()) { dialog->reject(); return; }
-        found->name = name->text().trimmed();
-        found->vertex = QPointF(x->value(), y->value());
-        found->type = static_cast<RegionType>(type->currentIndex());
+        auto found = std::find_if(computeMesh_.regionSeeds().begin(), computeMesh_.regionSeeds().end(),
+            [id](const geom::RegionSeed& r) { return r.id == id; });
+        if (found == computeMesh_.regionSeeds().end()) { dialog->reject(); return; }
+        found->name = name->text().trimmed().toStdString();
+        found->vertex = {x->value(), y->value()};
+        found->type = static_cast<geom::RegionSeedType>(type->currentIndex());
         if (highlightedRegionId_ && *highlightedRegionId_ == id) {
             clearRegionHighlight();
             toggleRegionHighlight(id);

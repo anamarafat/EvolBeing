@@ -12,6 +12,7 @@
 #include <QPointF>
 #include <QColor>
 #include <optional>
+#include <array>
 #include <vector>
 #include <functional>
 #include <cstdint>
@@ -105,6 +106,16 @@ class Gui2DWindow : public QMainWindow
 
         QTreeWidgetItem* computeMeshNode_ = nullptr;
         QTreeWidgetItem* regionsNode_ = nullptr;
+        QTreeWidgetItem* meshNode_ = nullptr;
+        struct MeshCellStyle { QColor line; QColor fill; };
+        // Order: Active, Geometry, Dead.
+        std::array<MeshCellStyle, 3> meshStyles_{};
+        std::array<QGraphicsPathItem*, 3> classifiedMeshItems_{};
+        void showMeshProperties();
+        void redrawClassifiedMesh();
+        void clearClassifiedMesh();
+        void invalidateCellClassification();
+        void deleteRegion(std::uint32_t id);
         std::optional<std::uint32_t> highlightedRegionId_;
         QGraphicsEllipseItem* regionSeedHighlight_ = nullptr;
         std::function<void(const QPointF&)> regionPickHandler_;

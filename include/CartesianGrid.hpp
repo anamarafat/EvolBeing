@@ -35,9 +35,12 @@ namespace geom
         std::uint32_t flags = 0;
     };
 
+    enum class CellClassification : std::uint8_t { Unclassified, Active, Geometry, Dead };
+
     struct Cell
     {
         CellID id = 0;
+        CellClassification classification = CellClassification::Unclassified;
 
         // Hierarchy
         CellThread* thread = nullptr;
@@ -117,6 +120,8 @@ namespace geom
             std::uint32_t ny,
             double cellSize
         );
+
+        void clear() noexcept;
 
         // Mesh statistics
         std::size_t cellCount() const { return cells_.size(); }

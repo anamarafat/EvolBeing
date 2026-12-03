@@ -1,5 +1,6 @@
 #pragma once
 #include "Geometry2D.hpp"
+#include "CartesianGrid.hpp"
 
 #include <functional>
 
@@ -32,13 +33,17 @@ namespace geom
             ComputeMesh2D(const ComputeMesh2D&) = delete;
             ComputeMesh2D& operator=(const ComputeMesh2D&) = delete;
 
-            bool computeMesh(const FinalizedGeometry2D& finalizedGeometry);
+            bool computeMesh(const FinalizedGeometry2D& finalizedGeometry, CartesianGrid& grid);
 
             std::vector<RegionSeed>& regionSeeds() noexcept { return regionSeeds_; }
             const std::vector<RegionSeed>& regionSeeds() const noexcept { return regionSeeds_; }
             std::uint32_t nextRegionId() const noexcept { return nextRegionId_; }
             std::uint32_t allocateRegionId() noexcept { return nextRegionId_++; }
 
+
+            double targetCellSize() const noexcept { return targetCellSize_; }
+            void setTargetCellSize(double size);
+            bool removeRegion(std::uint32_t id);
 
             // Clear compute mesh data
             void clear() noexcept;
@@ -52,7 +57,10 @@ namespace geom
             bool assignRegionLoops(const FinalizedGeometry2D& finalizedGeometry);
             bool pointInAABB(const RegionPoint2D& point, const GeometryLoop2D* loop);
             void sortLoopsForSeed(RegionSeed& seed);
+            void generateCartesianComuteMesh(const FinalizedGeometry2D& finalizedGeometry, 
+                                             CartesianGrid& grid, const double cellSize);
 
+            double targetCellSize_ = 1.0;
             std::vector<RegionSeed> regionSeeds_;
             std::uint32_t nextRegionId_ = 1;
 

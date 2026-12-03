@@ -80,6 +80,9 @@ Gui2DWindow::Gui2DWindow(QWidget* parent)
 
     setupSimulationView(leftPanel);
     applySimulationTheme();
+    meshStyles_ = {{{theme_.gridLines, theme_.activeCell},
+                    {theme_.gridLines, theme_.geometryCell},
+                    {theme_.gridLines, theme_.deadCell}}};
     setupMenus();
     auto* meshToolbar = createMeshToolbar(leftPanel);
     auto* geometryToolbar = createGeometryToolbar(leftPanel);
@@ -266,6 +269,8 @@ QToolBar* Gui2DWindow::createMeshToolbar(QWidget* leftPanel)
     showMeshAction->setChecked(true);
     connect(showMeshAction, &QAction::toggled, this, [this](bool visible) {
         if (gridItem_) gridItem_->setVisible(visible);
+        for (auto* item : classifiedMeshItems_)
+            if (item) item->setVisible(visible);
     });
     // Fit view button
     fitViewAction_ = meshToolbar->addAction("Fit View");
@@ -576,6 +581,8 @@ void Gui2DWindow::setupWorkflowTree(QWidget* panel)
     computeMeshNode_->setText(0, "Compute Mesh");
     regionsNode_ = new QTreeWidgetItem(computeMeshNode_);
     regionsNode_->setText(0, "Regions");
+    meshNode_ = new QTreeWidgetItem(computeMeshNode_);
+    meshNode_->setText(0, "Mesh");
     computeMeshNode_->setDisabled(true);
     computeMeshNode_->setExpanded(false);
     regionsNode_->setExpanded(true);
@@ -653,7 +660,8 @@ void Gui2DWindow::generate_compute_mesh()
         return;
 
 
-    if (!computeMesh_.computeMesh(finalizedGeometry_))
+    invalidateCellClassification();
+    if (!computeMesh_.computeMesh(finalizedGeometry_, grid_))
     {
         outputText_->append("Compute Mesh failed:");
         return;
@@ -661,6 +669,7 @@ void Gui2DWindow::generate_compute_mesh()
 
     outputText_->append("Launching Meshing...");
     outputText_->append("Computing regions...");
+    redrawClassifiedMesh();
 }
 
 void Gui2DWindow::updateGenerateMeshAction()
@@ -682,6 +691,8 @@ void Gui2DWindow::invalidateFinalizedGeometry()
         delete geometryLoopsNode_;
         geometryLoopsNode_ = nullptr;
     }
+    computeMesh_.clear();
+    invalidateCellClassification();
     finalizedGeometry_.clear();
     if (computeMeshNode_)
         computeMeshNode_->setDisabled(true);
@@ -822,6 +833,7 @@ void Gui2DWindow::createBoundingBox()
     finishDrawing();
     clearGeometryGraphics();
 
+    clearClassifiedMesh();
     grid_.generate(
         static_cast<std::uint32_t>(nx_),
         static_cast<std::uint32_t>(ny_),
@@ -1949,7 +1961,7 @@ void Gui2DWindow::showGeometryContextMenu(
 
     // Disabled Compute Mesh items cannot be operated through the context menu.
     if (computeMeshNode_ && !geometryFinalized_ &&
-        (item == computeMeshNode_ || item == regionsNode_ ||
+        (item == computeMeshNode_ || item == regionsNode_ || item == meshNode_ ||
          item->parent() == regionsNode_))
         return;
 
@@ -1963,6 +1975,10 @@ void Gui2DWindow::showGeometryContextMenu(
         return;
     }
 
+    if (item == meshNode_) {
+        showMeshProperties();
+        return;
+    }
     if (item == regionsNode_) {
         menu.addAction("New Region...", this, &Gui2DWindow::createRegion);
         menu.exec(workflowTree_->viewport()->mapToGlobal(pos));
@@ -1971,6 +1987,7 @@ void Gui2DWindow::showGeometryContextMenu(
     if (item->data(0, Qt::UserRole).toString() == "region") {
         const auto id = item->data(0, Qt::UserRole + 1).toUInt();
         menu.addAction("Properties...", this, [this, id] { editRegion(id); });
+        menu.addAction("Delete Region", this, [this, id] { deleteRegion(id); });
         menu.exec(workflowTree_->viewport()->mapToGlobal(pos));
         return;
     }
@@ -2867,6 +2884,8 @@ void Gui2DWindow::createRegion()
                              {x->value(), y->value()},
                              static_cast<geom::RegionSeedType>(type->currentIndex())};
         computeMesh_.regionSeeds().push_back(std::move(candidate));
+        computeMesh_.clear();
+        invalidateCellClassification();
         updateGenerateMeshAction();
         refreshRegionsTree();
         dialog->accept();
@@ -2968,6 +2987,8 @@ void Gui2DWindow::editRegion(std::uint32_t id)
         found->name = name->text().trimmed().toStdString();
         found->vertex = {x->value(), y->value()};
         found->type = static_cast<geom::RegionSeedType>(type->currentIndex());
+        computeMesh_.clear();
+        invalidateCellClassification();
         if (highlightedRegionId_ && *highlightedRegionId_ == id) {
             clearRegionHighlight();
             toggleRegionHighlight(id);
@@ -2982,4 +3003,118 @@ void Gui2DWindow::editRegion(std::uint32_t id)
         scene_->removeItem(previewMarker); delete previewMarker; 
     });
     dialog->show();
+}
+
+
+void Gui2DWindow::deleteRegion(std::uint32_t id)
+{
+    if (!computeMesh_.removeRegion(id)) return;
+    if (highlightedRegionId_ && *highlightedRegionId_ == id)
+        clearRegionHighlight();
+    computeMesh_.clear();
+    invalidateCellClassification();
+    refreshRegionsTree();
+    updateGenerateMeshAction();
+    outputText_->append(QString("Deleted region seed %1.").arg(id));
+}
+
+void Gui2DWindow::showMeshProperties()
+{
+    QDialog dialog(this);
+    dialog.setWindowTitle("Mesh Properties");
+    auto* layout = new QVBoxLayout(&dialog);
+    auto* form = new QFormLayout();
+    auto* size = new QDoubleSpinBox(&dialog);
+    size->setDecimals(6);
+    size->setRange(0.000001, 100000.0);
+    size->setValue(computeMesh_.targetCellSize());
+    form->addRow("Target cell size:", size);
+    auto styles = meshStyles_;
+    const std::array<QString, 3> names{"Active", "Geometry", "Dead"};
+    for (std::size_t i = 0; i < styles.size(); ++i)
+    {
+        auto addColor = [&](const QString& label, QColor& color) {
+            auto* button = new QPushButton(color.name(), &dialog);
+            auto update = [button](const QColor& value) {
+                button->setText(value.name());
+                button->setStyleSheet(QString("border: 3px solid %1;").arg(value.name()));
+            };
+            update(color);
+            auto* target = &color;
+            connect(button, &QPushButton::clicked, &dialog, [target, update, &dialog] {
+                const QColor chosen = QColorDialog::getColor(*target, &dialog);
+                if (chosen.isValid()) { *target = chosen; update(chosen); }
+            });
+            form->addRow(label, button);
+        };
+        addColor(names[i] + " line:", styles[i].line);
+        addColor(names[i] + " background:", styles[i].fill);
+    }
+    layout->addLayout(form);
+    layout->addWidget(new QLabel("Cell size applies to the next mesh generation. Colours apply immediately on OK.", &dialog));
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    layout->addWidget(buttons);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    if (dialog.exec() != QDialog::Accepted) return;
+    computeMesh_.setTargetCellSize(size->value());
+    meshStyles_ = styles;
+    redrawClassifiedMesh();
+}
+
+void Gui2DWindow::clearClassifiedMesh()
+{
+    for (auto*& item : classifiedMeshItems_)
+    {
+        delete item; // QGraphicsItem removes itself from its scene.
+        item = nullptr;
+    }
+}
+
+void Gui2DWindow::invalidateCellClassification()
+{
+    clearClassifiedMesh();
+    for (int j = 0; j < ny_; ++j)
+        for (int i = 0; i < nx_; ++i)
+            if (auto* cell = grid_.cellAt(i, j))
+                cell->classification = geom::CellClassification::Unclassified;
+}
+
+void Gui2DWindow::redrawClassifiedMesh()
+{
+    clearClassifiedMesh();
+    std::array<QPainterPath, 3> paths;
+    for (int j = 0; j < ny_; ++j)
+        for (int i = 0; i < nx_; ++i)
+        {
+            const auto* cell = grid_.cellAt(i, j);
+            if (!cell || cell->nodes.empty()) continue;
+            std::size_t index;
+            switch (cell->classification)
+            {
+            case geom::CellClassification::Active: index = 0; break;
+            case geom::CellClassification::Geometry: index = 1; break;
+            case geom::CellClassification::Dead: index = 2; break;
+            default: continue;
+            }
+            double xmin = cell->nodes.front()->x, xmax = xmin;
+            double ymin = cell->nodes.front()->y, ymax = ymin;
+            for (const auto* node : cell->nodes)
+            {
+                xmin = std::min(xmin, node->x); xmax = std::max(xmax, node->x);
+                ymin = std::min(ymin, node->y); ymax = std::max(ymax, node->y);
+            }
+            paths[index].addRect(QRectF(xmin, ymin, xmax - xmin, ymax - ymin));
+        }
+    const auto* visibility = findChild<QAction*>("showMeshVisibility");
+    for (std::size_t i = 0; i < paths.size(); ++i)
+    {
+        if (paths[i].isEmpty()) continue;
+        QPen pen(meshStyles_[i].line);
+        pen.setWidth(0);
+        auto* item = scene_->addPath(paths[i], pen, QBrush(meshStyles_[i].fill));
+        item->setZValue(-0.5); // Above background grid, below geometry.
+        item->setVisible(!visibility || visibility->isChecked());
+        classifiedMeshItems_[i] = item;
+    }
 }

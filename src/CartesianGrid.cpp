@@ -58,13 +58,7 @@ namespace geom
 
         // Thread lists contain non-owning pointers.
         // Destroy them before the mesh entities.
-        cellThreads_.clear();
-        faceThreads_.clear();
-        nodeThreads_.clear();
-
-        cells_.clear();
-        faces_.clear();
-        nodes_.clear();
+        clear();
 
         nx_ = nx;
         ny_ = ny;
@@ -285,6 +279,21 @@ namespace geom
                 ft->faces.push_back(ptr);
             }
         }
+    }
+
+    void CartesianGrid::clear() noexcept
+    {
+        cellThreads_.clear();
+        faceThreads_.clear();
+        nodeThreads_.clear();
+
+        cells_.clear();
+        faces_.clear();
+        nodes_.clear();
+
+        nx_ = 0;
+        ny_ = 0;
+        cellSize_ = 1.0;
     }
 
 

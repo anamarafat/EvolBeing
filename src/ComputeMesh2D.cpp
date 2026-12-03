@@ -1,14 +1,18 @@
 #include "Geometry2D.hpp"
 #include "ComputeMesh2D.hpp"
+#include "CartesianGrid.hpp"
 
 #include <iostream>
 #include <algorithm>
 #include <cmath>
+#include <stdexcept>
+#include <utility>
 
 namespace geom
 {
 
-    bool ComputeMesh2D::computeMesh(const FinalizedGeometry2D&  finalizedGeometry)
+    bool ComputeMesh2D::computeMesh(const FinalizedGeometry2D&  finalizedGeometry,
+                                    CartesianGrid& grid)
     {
         clear();
     
@@ -18,13 +22,39 @@ namespace geom
             return false;
         }
 
+        grid.clear(); // Clear any existing mesh data in the CartesianGrid
+        generateCartesianComuteMesh(finalizedGeometry, grid, targetCellSize_);
+
+
+
         return true;
+    }
+
+    void ComputeMesh2D::generateCartesianComuteMesh(const FinalizedGeometry2D& finalizedGeometry, 
+                                                    CartesianGrid& grid, const double cellSize)
+    {
+
     }
 
     // Clear any existing mesh data here
     void ComputeMesh2D::clear() noexcept
     {
+        for (auto& seed : regionSeeds_)
+            seed.loops.clear();
+    }
 
+    void ComputeMesh2D::setTargetCellSize(double size)
+    {
+        if (!std::isfinite(size) || size <= 0.0)
+            throw std::invalid_argument("Target cell size must be positive and finite.");
+        targetCellSize_ = size;
+    }
+
+    bool ComputeMesh2D::removeRegion(std::uint32_t id)
+    {
+        return std::erase_if(regionSeeds_, [id](const RegionSeed& seed) {
+            return seed.id == id;
+        }) != 0;
     }
 
     bool ComputeMesh2D::assignRegionLoops(const FinalizedGeometry2D& finalizedGeometry)
@@ -103,6 +133,6 @@ namespace geom
             }); 
     }
 
-    
+
 
 }

@@ -660,16 +660,20 @@ void Gui2DWindow::generate_compute_mesh()
         return;
 
 
-    invalidateCellClassification();
-    if (!computeMesh_.computeMesh(finalizedGeometry_, grid_))
-    {
-        outputText_->append("Compute Mesh failed:");
-        return;
-    }
-
+    
+    // Reset classification data, but keep old graphics until computation returns.
+    for (std::uint32_t j = 0; j < grid_.ny(); ++j)
+        for (std::uint32_t i = 0; i < grid_.nx(); ++i)
+            grid_.cellAt(i, j)->classification = geom::CellClassification::Unclassified;
     outputText_->append("Launching Meshing...");
     outputText_->append("Computing regions...");
-    redrawClassifiedMesh();
+    const bool success = computeMesh_.computeMesh(finalizedGeometry_, geometry_, grid_);
+    if (!success)
+        outputText_->append("Compute Mesh failed:");
+    
+    /* Reconstruct Mesh Display */
+    clearSelectionHighlight(); // Mesh regeneration invalidates entity pointers.
+    redrawMeshGraphics(); // Also display the current grid on failure.
 }
 
 void Gui2DWindow::updateGenerateMeshAction()
@@ -825,8 +829,6 @@ void Gui2DWindow::createBoundingBox()
         return;
     }
 
-    nx_ = static_cast<int>(nxReal);
-    ny_ = static_cast<int>(nyReal);
 
     // Remove selection highlights before mesh regeneration
     clearSelectionHighlight();
@@ -835,104 +837,17 @@ void Gui2DWindow::createBoundingBox()
 
     clearClassifiedMesh();
     grid_.generate(
-        static_cast<std::uint32_t>(nx_),
-        static_cast<std::uint32_t>(ny_),
+        static_cast<std::uint32_t>(nxReal),
+        static_cast<std::uint32_t>(nyReal),
         cellSize
     );
 
-    // Remove previous bounding box
-    if (boundingBoxItem_)
-    {
-        scene_->removeItem(boundingBoxItem_);
-        delete boundingBoxItem_;
-        boundingBoxItem_ = nullptr;
-    }
-
-    // Bounding box outline follows the current theme.
-    QPen pen(theme_.boundingBox);
-    pen.setWidth(0);
-
-    boundingBoxItem_ = scene_->addRect(
-        0.0,
-        0.0,
-        width,
-        height,
-        pen,
-        Qt::NoBrush
-    );
-
-        // ============================================
-    // 6. DRAW GRID LINES HERE
-    // ============================================
-
-    // Remove old grid
-    if (gridItem_)
-    {
-        scene_->removeItem(gridItem_);
-        delete gridItem_;
-        gridItem_ = nullptr;
-    }
-
-    QPainterPath gridPath;
-
-    // Vertical lines
-    for (int i = 1; i < nx_; ++i)
-    {
-        double x = i * cellSize;
-
-        if (x >= width)
-            break;
-
-        gridPath.moveTo(x, 0.0);
-        gridPath.lineTo(x, height);
-    }
-
-    // Horizontal lines
-    for (int j = 1; j < ny_; ++j)
-    {
-        double y = j * cellSize;
-
-        if (y >= height)
-            break;
-
-        gridPath.moveTo(0.0, y);
-        gridPath.lineTo(width, y);
-    }
-
-    QPen gridPen(theme_.gridLines);
-    gridPen.setWidth(0);
-
-    gridItem_ = scene_->addPath(
-        gridPath,
-        gridPen,
-        Qt::NoBrush
-    );
-
-    gridItem_->setZValue(-1);
-    // Preserve mesh visibility when rebuilding the grid.
-    if (auto* a = findChild<QAction*>("showMeshVisibility")) gridItem_->setVisible(a->isChecked());
     redrawGeometry();
-
-    // Margin around bounding box
-    const double margin =
-        0.05 * std::max(width, height);
-
-    scene_->setSceneRect(
-        -margin,
-        -margin,
-        width + 2.0 * margin,
-        height + 2.0 * margin
-    );
-
-    // Fit domain inside viewport
-    view_->fitInView(
-        scene_->sceneRect(),
-        Qt::KeepAspectRatio
-    );
+    redrawMeshGraphics();
 
     // Display grid information
     const long long totalCells =
-        static_cast<long long>(nx_) * ny_;
+        static_cast<long long>(grid_.nx()) * grid_.ny();
 
     outputText_->append(QString("Bounding box created: %1 x %2\n"
                                 "Cell size: %3\n"
@@ -941,13 +856,13 @@ void Gui2DWindow::createBoundingBox()
                                 .arg(width)
                                 .arg(height)
                                 .arg(cellSize)
-                                .arg(nx_)
-                                .arg(ny_)
+                                .arg(grid_.nx())
+                                .arg(grid_.ny())
                                 .arg(totalCells)
                         );
     
     outputText_->append("===== Cartesian Mesh Statistics =====");
-    outputText_->append(QString("Grid Dimensions : %1 x %2").arg(nx_).arg(ny_));
+    outputText_->append(QString("Grid Dimensions : %1 x %2").arg(grid_.nx()).arg(grid_.ny()));
     outputText_->append(
         QString("Cell Size       : %1").arg(cellSize)
     );
@@ -971,6 +886,49 @@ void Gui2DWindow::createBoundingBox()
     );
     outputText_->append("====================================");
 
+}
+
+void Gui2DWindow::redrawMeshGraphics()
+{
+    clearClassifiedMesh();
+    delete gridItem_;
+    gridItem_ = nullptr;
+    delete boundingBoxItem_;
+    boundingBoxItem_ = nullptr;
+
+    if (grid_.cellCount() == 0)
+        return;
+
+    const double x0 = grid_.x0(), y0 = grid_.y0();
+    const double h = grid_.cellSize();
+    const double width = grid_.nx() * h, height = grid_.ny() * h;
+    QPen boxPen(theme_.boundingBox);
+    boxPen.setWidth(0);
+    boundingBoxItem_ = scene_->addRect(x0, y0, width, height, boxPen, Qt::NoBrush);
+    QPainterPath path;
+    for (std::uint32_t i = 1; i < grid_.nx(); ++i)
+    {
+        const double x = x0 + i * h;
+        path.moveTo(x, y0);
+        path.lineTo(x, y0 + height);
+    }
+    for (std::uint32_t j = 1; j < grid_.ny(); ++j)
+    {
+        const double y = y0 + j * h;
+        path.moveTo(x0, y);
+        path.lineTo(x0 + width, y);
+    }
+    QPen pen(theme_.gridLines);
+    pen.setWidth(0);
+    gridItem_ = scene_->addPath(path, pen, Qt::NoBrush);
+    gridItem_->setZValue(-1);
+    if (auto* action = findChild<QAction*>("showMeshVisibility"))
+        gridItem_->setVisible(action->isChecked());
+    redrawClassifiedMesh();
+    const double margin = 0.05 * std::max(width, height);
+    scene_->setSceneRect(QRectF(x0, y0, width, height)
+        .united(scene_->itemsBoundingRect()).adjusted(-margin, -margin, margin, margin));
+    fitMeshView();
 }
 
 void Gui2DWindow::handleMeshClick(const QPointF& scenePos)
@@ -1003,30 +961,23 @@ void Gui2DWindow::handleMeshClick(const QPointF& scenePos)
     if (selectionMode_ == SelectionMode::None)
         return;
 
-    if (!boundingBoxItem_ || nx_ <= 0 || ny_ <= 0)
+    if (!boundingBoxItem_ || grid_.cellCount() == 0)
         return;
 
-    // Bounding box coordinates in scene space
-    const QRectF box = boundingBoxItem_->sceneBoundingRect();
-
-    // Mouse position relative to the bounding box
-    const double x = scenePos.x() - box.left();
-    const double y = scenePos.y() - box.top();
-
-    // Cell dimensions
-    const double dx = box.width() / nx_;
-    const double dy = box.height() / ny_;
-
-    // Ignore clicks outside the mesh
-    if (x < 0.0 || y < 0.0 ||
-        x >= box.width() || y >= box.height())
+    const int nx = static_cast<int>(grid_.nx());
+    const int ny = static_cast<int>(grid_.ny());
+    const double dx = grid_.cellSize(), dy = dx;
+    const QRectF box(grid_.x0(), grid_.y0(), nx * dx, ny * dy);
+    const double x = scenePos.x() - grid_.x0();
+    const double y = scenePos.y() - grid_.y0();
+    if (x < 0.0 || y < 0.0 || x > box.width() || y > box.height())
         return;
 
     if (selectionMode_ == SelectionMode::Cell)
     {
         // Determine Cartesian indices
-        const int i = static_cast<int>(x / dx);
-        const int j = static_cast<int>(y / dy);
+        const int i = std::min(static_cast<int>(x / dx), nx - 1);
+        const int j = std::min(static_cast<int>(y / dy), ny - 1);
 
         // Retrieve actual mesh cell
         geom::Cell* cell = grid_.cellAt(i, j);
@@ -1085,17 +1036,17 @@ void Gui2DWindow::handleMeshClick(const QPointF& scenePos)
     {
         // Nearest vertical face indices
         const int vi = std::clamp(
-            static_cast<int>(std::round(x / dx)), 0, nx_);
+            static_cast<int>(std::round(x / dx)), 0, nx);
 
         const int vj = std::clamp(
-            static_cast<int>(y / dy), 0, ny_ - 1);
+            static_cast<int>(y / dy), 0, ny - 1);
 
         // Nearest horizontal face indices
         const int hi = std::clamp(
-            static_cast<int>(x / dx), 0, nx_ - 1);
+            static_cast<int>(x / dx), 0, nx - 1);
 
         const int hj = std::clamp(
-            static_cast<int>(std::round(y / dy)), 0, ny_);
+            static_cast<int>(std::round(y / dy)), 0, ny);
 
         // Distance to the nearest vertical and horizontal grid lines
         const double distV = std::abs(x - vi * dx);
@@ -1191,10 +1142,10 @@ void Gui2DWindow::handleMeshClick(const QPointF& scenePos)
         // ----------------------------------------
 
         const int ni = std::clamp(
-            static_cast<int>(std::round(x / dx)), 0, nx_);
+            static_cast<int>(std::round(x / dx)), 0, nx);
 
         const int nj = std::clamp(
-            static_cast<int>(std::round(y / dy)), 0, ny_);
+            static_cast<int>(std::round(y / dy)), 0, ny);
 
         // ----------------------------------------
         // 2. Calculate node position in scene
@@ -2224,20 +2175,15 @@ void Gui2DWindow::deleteSelectedGeometry()
 
 QPointF Gui2DWindow::nearestMeshNode(const QPointF& point) const
 {
-    if (grid_.nodeCount() == 0 || nx_ < 0 || ny_ < 0)
+    if (grid_.nodeCount() == 0)
         return point;
-    double best = std::numeric_limits<double>::infinity();
-    QPointF result = point;
-    for (int j = 0; j <= ny_; ++j)
-        for (int i = 0; i <= nx_; ++i)
-        {
-            const auto* n = grid_.nodeAt(static_cast<std::uint32_t>(i), static_cast<std::uint32_t>(j));
-            if (!n) continue;
-            const double dx = n->x - point.x(), dy = n->y - point.y();
-            const double d2 = dx*dx + dy*dy;
-            if (d2 < best) { best = d2; result = QPointF(n->x, n->y); }
-        }
-    return result;
+    const double h = grid_.cellSize();
+    const auto i = static_cast<std::uint32_t>(std::clamp(
+        std::round((point.x() - grid_.x0()) / h), 0.0, static_cast<double>(grid_.nx())));
+    const auto j = static_cast<std::uint32_t>(std::clamp(
+        std::round((point.y() - grid_.y0()) / h), 0.0, static_cast<double>(grid_.ny())));
+    const auto* node = grid_.nodeAt(i, j);
+    return node ? QPointF(node->x, node->y) : point;
 }
 
 void Gui2DWindow::applySnap()
@@ -3074,8 +3020,8 @@ void Gui2DWindow::clearClassifiedMesh()
 void Gui2DWindow::invalidateCellClassification()
 {
     clearClassifiedMesh();
-    for (int j = 0; j < ny_; ++j)
-        for (int i = 0; i < nx_; ++i)
+    for (std::uint32_t j = 0; j < grid_.ny(); ++j)
+        for (std::uint32_t i = 0; i < grid_.nx(); ++i)
             if (auto* cell = grid_.cellAt(i, j))
                 cell->classification = geom::CellClassification::Unclassified;
 }
@@ -3084,8 +3030,8 @@ void Gui2DWindow::redrawClassifiedMesh()
 {
     clearClassifiedMesh();
     std::array<QPainterPath, 3> paths;
-    for (int j = 0; j < ny_; ++j)
-        for (int i = 0; i < nx_; ++i)
+    for (std::uint32_t j = 0; j < grid_.ny(); ++j)
+        for (std::uint32_t i = 0; i < grid_.nx(); ++i)
         {
             const auto* cell = grid_.cellAt(i, j);
             if (!cell || cell->nodes.empty()) continue;

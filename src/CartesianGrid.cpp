@@ -11,7 +11,9 @@ namespace geom
     void CartesianGrid::generate(
         std::uint32_t nx,
         std::uint32_t ny,
-        double cellSize)
+        double cellSize,
+        double x0,
+        double y0)
     {
         // ----------------------------------------
         // 1. Validate input
@@ -24,6 +26,11 @@ namespace geom
         if (!std::isfinite(cellSize) || cellSize <= 0.0)
             throw std::invalid_argument(
                 "Cell size must be finite and positive.");
+
+        if (!std::isfinite(x0) || !std::isfinite(y0) ||
+            !std::isfinite(x0 + nx * cellSize) ||
+            !std::isfinite(y0 + ny * cellSize))
+            throw std::invalid_argument("Grid origin and extent must be finite.");
 
         const std::uint64_t nCells =
             static_cast<std::uint64_t>(nx) * ny;
@@ -63,6 +70,8 @@ namespace geom
         nx_ = nx;
         ny_ = ny;
         cellSize_ = cellSize;
+        x0_ = x0;
+        y0_ = y0;
 
         cells_.reserve(static_cast<std::size_t>(nCells));
         faces_.reserve(static_cast<std::size_t>(nFaces));
@@ -110,8 +119,8 @@ namespace geom
                     static_cast<std::uint64_t>(j)
                     * (nx_ + 1ULL) + i);
 
-                node->x = static_cast<double>(i) * cellSize_;
-                node->y = static_cast<double>(j) * cellSize_;
+                node->x = x0_ + static_cast<double>(i) * cellSize_;
+                node->y = y0_ + static_cast<double>(j) * cellSize_;
 
                 node->thread = nt;
                 node->flags = 0;
@@ -294,6 +303,7 @@ namespace geom
         nx_ = 0;
         ny_ = 0;
         cellSize_ = 1.0;
+        x0_ = y0_ = 0.0;
     }
 
 
@@ -347,7 +357,7 @@ namespace geom
     std::uint32_t i,
     std::uint32_t j) const
     {
-        if (i > nx_ || j > ny_)
+        if (nodes_.empty() || i > nx_ || j > ny_)
             return nullptr;
 
         const std::size_t index =

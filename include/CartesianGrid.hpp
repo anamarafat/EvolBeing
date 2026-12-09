@@ -118,10 +118,18 @@ namespace geom
         void generate(
             std::uint32_t nx,
             std::uint32_t ny,
-            double cellSize
+            double cellSize,
+            double x0 = 0.0,
+            double y0 = 0.0
         );
 
         void clear() noexcept;
+
+        std::uint32_t nx() const { return nx_; }
+        std::uint32_t ny() const { return ny_; }
+        double cellSize() const { return cellSize_; }
+        double x0() const { return x0_; }
+        double y0() const { return y0_; }
 
         // Mesh statistics
         std::size_t cellCount() const { return cells_.size(); }
@@ -149,5 +157,7 @@ namespace geom
         std::uint32_t nx_ = 0;
         std::uint32_t ny_ = 0;
         double cellSize_ = 1.0;
+        double x0_ = 0.0;
+        double y0_ = 0.0;
     };
 }

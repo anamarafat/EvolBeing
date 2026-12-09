@@ -236,9 +236,8 @@ class Gui2DWindow : public QMainWindow
         void clearGeometryPartHighlight();
 
         // Grid dimensions
-        int nx_ = 0;
-        int ny_ = 0;
 
         // Methods
         void createBoundingBox();
+        void redrawMeshGraphics();
 };

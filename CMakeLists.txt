@@ -10,6 +10,7 @@ add_library(GeomCore STATIC
     src/CartesianGrid.cpp
     src/Geometry2D.cpp
     src/ComputeMesh2D.cpp
+    src/SpatialAlgorithms2D.cpp
 )
 target_include_directories(GeomCore PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_compile_features(GeomCore PUBLIC cxx_std_20)
@@ -60,4 +61,10 @@ if(BUILD_TESTING)
     add_executable(Geometry2DMergeTests tests/Geometry2DMergeTests.cpp)
     target_link_libraries(Geometry2DMergeTests PRIVATE GeomCore)
     add_test(NAME Geometry2DMergeTests COMMAND Geometry2DMergeTests)
+endif()
+
+if(BUILD_TESTING)
+    add_executable(CartesianGridOriginTests tests/CartesianGridOriginTests.cpp)
+    target_link_libraries(CartesianGridOriginTests PRIVATE GeomCore)
+    add_test(NAME CartesianGridOriginTests COMMAND CartesianGridOriginTests)
 endif()

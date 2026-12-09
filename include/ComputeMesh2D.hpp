@@ -33,7 +33,8 @@ namespace geom
             ComputeMesh2D(const ComputeMesh2D&) = delete;
             ComputeMesh2D& operator=(const ComputeMesh2D&) = delete;
 
-            bool computeMesh(const FinalizedGeometry2D& finalizedGeometry, CartesianGrid& grid);
+            bool computeMesh(const FinalizedGeometry2D& finalizedGeometry, 
+                             const Geometry2D& geometry, CartesianGrid& grid);
 
             std::vector<RegionSeed>& regionSeeds() noexcept { return regionSeeds_; }
             const std::vector<RegionSeed>& regionSeeds() const noexcept { return regionSeeds_; }
@@ -57,9 +58,12 @@ namespace geom
             bool assignRegionLoops(const FinalizedGeometry2D& finalizedGeometry);
             bool pointInAABB(const RegionPoint2D& point, const GeometryLoop2D* loop);
             void sortLoopsForSeed(RegionSeed& seed);
-            void generateCartesianComuteMesh(const FinalizedGeometry2D& finalizedGeometry, 
-                                             CartesianGrid& grid, const double cellSize);
-
+            bool generateCartesianComuteMesh(CartesianGrid& grid, const GeometryLoop2D* loop,
+                                             const double cellSize);
+            const GeometryLoop2D* largestSeededLoop();
+            void classifyGeometryCells(const Geometry2D& geometry, 
+                                       CartesianGrid& grid, const double cellSize);
+            
             double targetCellSize_ = 1.0;
             std::vector<RegionSeed> regionSeeds_;
             std::uint32_t nextRegionId_ = 1;

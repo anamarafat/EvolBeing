@@ -1,6 +1,7 @@
 #include "Geometry2D.hpp"
 #include "ComputeMesh2D.hpp"
 #include "CartesianGrid.hpp"
+#include "SpatialAlgorithms2D.hpp"
 
 #include <iostream>
 #include <algorithm>
@@ -12,6 +13,7 @@ namespace geom
 {
 
     bool ComputeMesh2D::computeMesh(const FinalizedGeometry2D&  finalizedGeometry,
+                                    const Geometry2D& geometry,
                                     CartesianGrid& grid)
     {
         clear();
@@ -23,17 +25,112 @@ namespace geom
         }
 
         grid.clear(); // Clear any existing mesh data in the CartesianGrid
-        generateCartesianComuteMesh(finalizedGeometry, grid, targetCellSize_);
 
+        /* Generate the Cartesian mesh for the largest seeded loop */
+        const GeometryLoop2D* loop = largestSeededLoop();
+        if (!generateCartesianComuteMesh(grid, loop, targetCellSize_))
+            return false;
 
+        classifyGeometryCells(geometry, grid, targetCellSize_);
 
         return true;
     }
 
-    void ComputeMesh2D::generateCartesianComuteMesh(const FinalizedGeometry2D& finalizedGeometry, 
-                                                    CartesianGrid& grid, const double cellSize)
+    /* Classify the cells in the starting cartesian grid which contains geometry entities*/
+    void ComputeMesh2D::classifyGeometryCells(const Geometry2D& geometry, 
+                                              CartesianGrid& grid, const double cellSize)
     {
 
+        /* Grid Descriptor Definition */
+        const GridDescriptor2D gridDescriptor{grid.x0(), grid.y0(), 
+                                             cellSize, grid.nx(), grid.ny()};
+        
+        /* call back lamda for updating cell insiide DDA algorithm */
+        auto visitor = [&grid](std::int32_t i, std::int32_t j, 
+                             double, double) -> bool
+        {
+            Cell* cell = grid.cellAt(i, j);
+            if (cell)
+                cell->classification = CellClassification::Geometry;
+            else
+                return false;
+            return true; // Continue traversal
+        };
+        
+
+        for (const auto& thread : geometry.threads())
+        {
+            for(const auto* polyline : thread.polylines )
+            {
+                if(polyline == nullptr || polyline->deleted)
+                    continue;
+                
+                for(const auto* edge : polyline->edges)
+                {
+                    if(edge == nullptr ||edge->deleted)
+                        continue;
+
+                    const auto* v0 = edge->vertex0;
+                    const auto* v1 = edge->vertex1;
+                    if (v0 == nullptr || v1 == nullptr)
+                        continue;
+                    
+                    TraverseDDA(gridDescriptor, v0->x, v0->y, v1->x, v1->y, 
+                               visitor, DDATraversalMode::Conservative);
+
+                }
+            }
+        }
+    }
+
+    bool ComputeMesh2D::generateCartesianComuteMesh(CartesianGrid& grid, const GeometryLoop2D* loop,
+                                                    const double cellSize)
+    {
+
+        log("Largest Seeded Loop: " + (loop ? loop->name : "None"));
+
+        /* return early if no seeded loop is found */
+        if(loop == nullptr)
+        {
+            log("No seeded loops found. Cannot generate Cartesian mesh.");
+                return false;
+        }
+
+        /* Determine the bounding box of the largest loop */
+        double xmin = loop->xmin;
+        double xmax = loop->xmax;       
+        double ymin = loop->ymin;
+        double ymax = loop->ymax;
+
+        /* Calculate the number of cells in x and y directions */
+        std::uint32_t nx = static_cast<std::uint32_t>(std::ceil((xmax - xmin) / cellSize));
+        std::uint32_t ny = static_cast<std::uint32_t>(std::ceil((ymax - ymin) / cellSize)); 
+
+        /* Generate the Cartesian grid */
+        grid.generate(nx, ny, cellSize, xmin, ymin);
+
+        return true;
+    }
+
+    const GeometryLoop2D* ComputeMesh2D::largestSeededLoop()
+    {
+        const GeometryLoop2D* largestloop = nullptr;
+        double maxArea = 0.0;
+
+        for(const auto& seed : regionSeeds_)
+        {
+            const auto* loop = seed.loops.empty() ? nullptr : seed.loops.back();
+            if(loop == nullptr)
+                continue;
+
+            if (loop->signedArea > maxArea)
+            {
+                maxArea = loop->signedArea;
+                largestloop = loop; 
+            }
+        }
+
+        return largestloop;
     }
 
     // Clear any existing mesh data here

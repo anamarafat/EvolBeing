@@ -3,6 +3,7 @@
 #include "CartesianGrid.hpp"
 
 #include <functional>
+#include <unordered_set>
 
 namespace geom
 {
@@ -22,6 +23,9 @@ namespace geom
         RegionSeedType type;
         std::vector<const GeometryLoop2D*> loops;
     };
+
+    struct GridDescriptor2D;
+    enum class DDATraversalMode;
 
     class ComputeMesh2D
     {
@@ -53,6 +57,10 @@ namespace geom
             void setLogger(std::function<void(const std::string&)> logger);
 
         private:
+            using cellVisitor = std::function<bool(std::int32_t, std::int32_t, 
+                                                   double, double)>;
+            using loopPolyLineSet = std::unordered_set<const Polyline2D*>;
+
             std::function<void(const std::string&)> logger_;
             void log(const std::string& message) const;
             bool assignRegionLoops(const FinalizedGeometry2D& finalizedGeometry);
@@ -61,8 +69,14 @@ namespace geom
             bool generateCartesianComuteMesh(CartesianGrid& grid, const GeometryLoop2D* loop,
                                              const double cellSize);
             const GeometryLoop2D* largestSeededLoop();
-            void classifyGeometryCells(const Geometry2D& geometry, 
-                                       CartesianGrid& grid, const double cellSize);
+            void classifyCells(const Geometry2D& geometry, const FinalizedGeometry2D& finalizedGeometry,
+                             CartesianGrid& grid, const double cellSize);
+            void classifyLoopCells(const FinalizedGeometry2D& finalizedGeometry, 
+                                   cellVisitor& visitor, const GridDescriptor2D &gridDescriptor,
+                                   loopPolyLineSet &polyLineMeshed, DDATraversalMode mode);
+            void classifyPolyLineCells(const Geometry2D& geometry, cellVisitor& visitor, 
+                                       const GridDescriptor2D &gridDescriptor,
+                                       loopPolyLineSet &polyLineMeshed, DDATraversalMode mode);
             
             double targetCellSize_ = 1.0;
             std::vector<RegionSeed> regionSeeds_;

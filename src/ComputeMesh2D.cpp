@@ -31,23 +31,24 @@ namespace geom
         if (!generateCartesianComuteMesh(grid, loop, targetCellSize_))
             return false;
 
-        classifyGeometryCells(geometry, grid, targetCellSize_);
+        classifyCells(geometry, finalizedGeometry, grid, targetCellSize_);
 
         return true;
     }
 
     /* Classify the cells in the starting cartesian grid which contains geometry entities*/
-    void ComputeMesh2D::classifyGeometryCells(const Geometry2D& geometry, 
-                                              CartesianGrid& grid, const double cellSize)
+    void ComputeMesh2D::classifyCells(const Geometry2D& geometry, const FinalizedGeometry2D& finalizedGeometry,
+                                      CartesianGrid& grid, const double cellSize)
     {
+        loopPolyLineSet polyLineMeshed;
 
         /* Grid Descriptor Definition */
         const GridDescriptor2D gridDescriptor{grid.x0(), grid.y0(), 
                                              cellSize, grid.nx(), grid.ny()};
         
         /* call back lamda for updating cell insiide DDA algorithm */
-        auto visitor = [&grid](std::int32_t i, std::int32_t j, 
-                             double, double) -> bool
+        cellVisitor visitor = [&grid](std::int32_t i, std::int32_t j, 
+                                      double, double) -> bool
         {
             Cell* cell = grid.cellAt(i, j);
             if (cell)
@@ -57,12 +58,67 @@ namespace geom
             return true; // Continue traversal
         };
         
+        /* Classify Loop Cells only */
+        classifyLoopCells(finalizedGeometry, visitor, gridDescriptor,
+                          polyLineMeshed, DDATraversalMode::Conservative);
+
+        /* Flood fill cells */
+
+        /* Classify Remaining Polyline Cells */
+        classifyPolyLineCells(geometry, visitor, gridDescriptor,
+                              polyLineMeshed, DDATraversalMode::Conservative);
+    }
+
+    void ComputeMesh2D::classifyLoopCells(const FinalizedGeometry2D& finalizedGeometry,
+                                          cellVisitor& visitor, const GridDescriptor2D &gridDescriptor,
+                                          loopPolyLineSet &polyLineMeshed, DDATraversalMode mode)
+    {
+
+        const auto& loops = finalizedGeometry.loopThread().loops;
+        for (const auto& loop : loops)
+        {
+
+            for(const auto* polyline : loop->polylines )
+            {
+                if(polyline == nullptr || polyline->deleted)
+                    continue;
+
+                /* insert polyline. Check the status of the return*/
+                if(!polyLineMeshed.insert(polyline).second)
+                    continue;
+
+                for(const auto* edge : polyline->edges)
+                {
+                    if(edge == nullptr ||edge->deleted)
+                        continue;
+
+                    const auto* v0 = edge->vertex0;
+                    const auto* v1 = edge->vertex1;
+                    if (v0 == nullptr || v1 == nullptr)
+                        continue;
+                    
+                    TraverseDDA(gridDescriptor, v0->x, v0->y, v1->x, v1->y, 
+                                visitor, mode);
+
+                }
+            }
+        }
+    }
+
+
+    void ComputeMesh2D::classifyPolyLineCells(const Geometry2D& geometry, cellVisitor& visitor, 
+                                              const GridDescriptor2D &gridDescriptor,
+                                              loopPolyLineSet &polyLineMeshed, DDATraversalMode mode)
+    {
 
         for (const auto& thread : geometry.threads())
         {
             for(const auto* polyline : thread.polylines )
             {
                 if(polyline == nullptr || polyline->deleted)
+                    continue;
+
+                if(!polyLineMeshed.insert(polyline).second)
                     continue;
                 
                 for(const auto* edge : polyline->edges)
@@ -76,7 +132,7 @@ namespace geom
                         continue;
                     
                     TraverseDDA(gridDescriptor, v0->x, v0->y, v1->x, v1->y, 
-                               visitor, DDATraversalMode::Conservative);
+                                visitor, mode);
 
                 }
             }

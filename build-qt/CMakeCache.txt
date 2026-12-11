@@ -352,6 +352,9 @@ Z_VCPKG_CL:FILEPATH=C:/Program Files (x86)/Microsoft Visual Studio/18/BuildTools
 // triplet
 _VCPKG_INSTALLED_DIR:PATH=C:/Dev/vcpkg/installed
 
+//The directory containing a CMake configuration file for pybind11.
+pybind11_DIR:PATH=C:/Users/amit3/AppData/Local/Python/pythoncore-3.14-64/Lib/site-packages/pybind11/share/cmake/pybind11
+
 
 ########################
 # INTERNAL cache entries
@@ -529,12 +532,16 @@ CTEST_SUBMIT_RETRY_COUNT-ADVANCED:INTERNAL=1
 CTEST_SUBMIT_RETRY_DELAY-ADVANCED:INTERNAL=1
 //ADVANCED property for variable: DART_TESTING_TIMEOUT
 DART_TESTING_TIMEOUT-ADVANCED:INTERNAL=1
+//Details about finding Python
+FIND_PACKAGE_MESSAGE_DETAILS_Python:INTERNAL=[C:/Users/amit3/AppData/Local/Microsoft/WindowsApps/python3.exe][C:/Users/amit3/AppData/Local/Python/pythoncore-3.14-64/libs/python314.lib][C:/Users/amit3/AppData/Local/Python/pythoncore-3.14-64/include][cfound components: Interpreter Development.Embed ][v3.14.11(3.14)]
 //Details about finding Threads
 FIND_PACKAGE_MESSAGE_DETAILS_Threads:INTERNAL=[TRUE][v()]
 //Details about finding WrapAtomic
 FIND_PACKAGE_MESSAGE_DETAILS_WrapAtomic:INTERNAL=[1][v()]
 //ADVANCED property for variable: GITCOMMAND
 GITCOMMAND-ADVANCED:INTERNAL=1
+//Test HAS_MSVC_GL_LTCG
+HAS_MSVC_GL_LTCG:INTERNAL=1
 //Test HAVE_STDATOMIC
 HAVE_STDATOMIC:INTERNAL=1
 //ADVANCED property for variable: MAKECOMMAND
@@ -543,6 +550,12 @@ MAKECOMMAND-ADVANCED:INTERNAL=1
 MEMORYCHECK_COMMAND-ADVANCED:INTERNAL=1
 //ADVANCED property for variable: MEMORYCHECK_SUPPRESSIONS_FILE
 MEMORYCHECK_SUPPRESSIONS_FILE-ADVANCED:INTERNAL=1
+//Python executable during the last CMake run
+PYBIND11_PYTHON_EXECUTABLE_LAST:INTERNAL=C:/Users/amit3/AppData/Local/Microsoft/WindowsApps/python3.exe
+//Python debug status
+PYTHON_IS_DEBUG:INTERNAL=0
+PYTHON_MODULE_DEBUG_POSTFIX:INTERNAL=
+PYTHON_MODULE_EXTENSION:INTERNAL=.cp314-win_amd64.pyd
 //Qt feature: abstractbutton (from target Qt6::Widgets)
 QT_FEATURE_abstractbutton:INTERNAL=ON
 //Qt feature: abstractslider (from target Qt6::Widgets)
@@ -1396,4 +1409,28 @@ Z_VCPKG_CHECK_MANIFEST_MODE:INTERNAL=OFF
 Z_VCPKG_ROOT_DIR:INTERNAL=C:/Dev/vcpkg
 //CMAKE_INSTALL_PREFIX during last run
 _GNUInstallDirs_LAST_CMAKE_INSTALL_PREFIX:INTERNAL=C:/Program Files (x86)/EvolBeing_Gen_Alpha
+_PYBIND11_CROSSCOMPILING:INTERNAL=OFF
+_Python:INTERNAL=Python
+//Compiler reason failure
+_Python_Compiler_REASON_FAILURE:INTERNAL=
+_Python_DEVELOPMENT_EMBED_SIGNATURE:INTERNAL=cfa33565fba5cf9e91b8cf7334b64726
+//Development reason failure
+_Python_Development_REASON_FAILURE:INTERNAL=
+//Path to a program.
+_Python_EXECUTABLE:INTERNAL=C:/Users/amit3/AppData/Local/Microsoft/WindowsApps/python3.exe
+//Path to a file.
+_Python_INCLUDE_DIR:INTERNAL=C:/Users/amit3/AppData/Local/Python/pythoncore-3.14-64/include
+//Python Properties
+_Python_INTERPRETER_PROPERTIES:INTERNAL=Python;3;14;11;64;;cp314-win_amd64;;C:\Users\amit3\AppData\Local\Python\pythoncore-3.14-64\Lib;C:\Users\amit3\AppData\Local\Python\pythoncore-3.14-64\Lib;C:\Users\amit3\AppData\Local\Python\pythoncore-3.14-64\Lib\site-packages;C:\Users\amit3\AppData\Local\Python\pythoncore-3.14-64\Lib\site-packages
+_Python_INTERPRETER_SIGNATURE:INTERNAL=bdd87caa74ef89264e40a5899b34ae00
+//Path to a library.
+_Python_LIBRARY_DEBUG:INTERNAL=_Python_LIBRARY_DEBUG-NOTFOUND
+//Path to a library.
+_Python_LIBRARY_RELEASE:INTERNAL=C:/Users/amit3/AppData/Local/Python/pythoncore-3.14-64/libs/python314.lib
+//NumPy reason failure
+_Python_NumPy_REASON_FAILURE:INTERNAL=
+//Path to a library.
+_Python_RUNTIME_LIBRARY_RELEASE:INTERNAL=C:/Users/amit3/AppData/Local/Python/pythoncore-3.14-64/python314.dll
+//Directories where pybind11 and possibly Python headers are located
+pybind11_INCLUDE_DIRS:INTERNAL=C:/Users/amit3/AppData/Local/Python/pythoncore-3.14-64/Lib/site-packages/pybind11/include;C:/Users/amit3/AppData/Local/Python/pythoncore-3.14-64/include
 

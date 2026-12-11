@@ -218,6 +218,10 @@ void Gui2DWindow::setupMenus()
     fileMenu->addAction("Load Geometry...", this, &Gui2DWindow::loadGeometry);
     fileMenu->addAction("Save Geometry...", this, &Gui2DWindow::saveGeometry);
     fileMenu->addSeparator();
+    fileMenu->addAction("Load Script...", this, &Gui2DWindow::loadScript);
+    fileMenu->addAction("Save Script...", this, &Gui2DWindow::startScriptRecording);
+    fileMenu->addAction("Stop Recording", this, &Gui2DWindow::stopScriptRecording);
+    fileMenu->addSeparator();
     auto* themeMenu = fileMenu->addMenu("Simulation Theme");
     auto* themeGroup = new QActionGroup(this);
     themeGroup->setExclusive(true);
@@ -632,6 +636,8 @@ bool Gui2DWindow::mergeGeometryVertices(double tolerance)
     return true;
 }
 
+static QString scriptString(const QString& value);
+
 void Gui2DWindow::finalizeGeometryForWorkflow()
 {
     finishDrawing();
@@ -646,6 +652,7 @@ void Gui2DWindow::finalizeGeometryForWorkflow()
         return;
     }
     geometryFinalized_ = true;
+    recordScript("eb.finalize_geometry()");
     updateGenerateMeshAction();
     refreshGeometryLoopsTree();
     computeMeshNode_->setDisabled(false);
@@ -671,6 +678,8 @@ void Gui2DWindow::generate_compute_mesh()
     if (!success)
         outputText_->append("Compute Mesh failed:");
     
+    if (success) recordScript("eb.compute_mesh()");
+    else if (replayingScript_) throw std::runtime_error("Compute Mesh failed");
     /* Reconstruct Mesh Display */
     clearSelectionHighlight(); // Mesh regeneration invalidates entity pointers.
     redrawMeshGraphics(); // Also display the current grid on failure.
@@ -2503,11 +2512,22 @@ void Gui2DWindow::redoGeometry()
     redrawGeometry();
 }
 
+static QString scriptString(const QString& value)
+{
+    auto bytes = QJsonDocument(QJsonArray{value}).toJson(QJsonDocument::Compact);
+    return QString::fromUtf8(bytes.mid(1, bytes.size()-2));
+}
+
 void Gui2DWindow::saveGeometry()
 {
     const QString filename = QFileDialog::getSaveFileName(this, "Save Geometry", geometryFilePath_,
                                                           "EvolBeing Geometry (*.eg2d.json);;JSON (*.json)");
     if (filename.isEmpty()) return;
+    saveGeometryFile(filename);
+}
+
+bool Gui2DWindow::saveGeometryFile(const QString& filename)
+{
     QJsonObject root;
     root["format"] = "EvolBeing.Geometry2D";
     root["version"] = 1;
@@ -2542,10 +2562,12 @@ void Gui2DWindow::saveGeometry()
     root["polylines"] = polylines; root["groups"] = groups;
     QSaveFile file(filename);
     if (!file.open(QIODevice::WriteOnly) || file.write(QJsonDocument(root).toJson(QJsonDocument::Indented)) < 0 || !file.commit()) {
-        QMessageBox::warning(this, "Save Geometry", "Unable to write geometry file."); return;
+        QMessageBox::warning(this, "Save Geometry", "Unable to write geometry file."); return false;
     }
     geometryFilePath_ = filename;
     outputText_->append("Saved geometry: " + filename);
+    recordScript("eb.save_geometry(" + scriptString(filename) + ")");
+    return true;
 }
 
 void Gui2DWindow::loadGeometry()
@@ -2553,16 +2575,21 @@ void Gui2DWindow::loadGeometry()
     const QString filename = QFileDialog::getOpenFileName(this, "Load Geometry", geometryFilePath_,
                                                           "EvolBeing Geometry (*.eg2d.json *.json)");
     if (filename.isEmpty()) return;
+    loadGeometryFile(filename, true);
+}
+
+bool Gui2DWindow::loadGeometryFile(const QString& filename, bool confirm)
+{
     QFile file(filename);
-    if (!file.open(QIODevice::ReadOnly)) { QMessageBox::warning(this, "Load Geometry", "Cannot read file."); return; }
+    if (!file.open(QIODevice::ReadOnly)) { QMessageBox::warning(this, "Load Geometry", "Cannot read file."); return false; }
     QJsonParseError error;
     const auto document = QJsonDocument::fromJson(file.readAll(), &error);
     if (error.error != QJsonParseError::NoError || !document.isObject()) {
-        QMessageBox::warning(this, "Load Geometry", "Invalid JSON document."); return;
+        QMessageBox::warning(this, "Load Geometry", "Invalid JSON document."); return false;
     }
     const auto root = document.object();
     if (root.value("format").toString() != "EvolBeing.Geometry2D" || root.value("version").toInt() != 1) {
-        QMessageBox::warning(this, "Load Geometry", "Unsupported geometry file format/version."); return;
+        QMessageBox::warning(this, "Load Geometry", "Unsupported geometry file format/version."); return false;
     }
     try {
         auto requireArray = [&](const QJsonObject& o, const char* key) -> QJsonArray {
@@ -2626,7 +2653,7 @@ void Gui2DWindow::loadGeometry()
         geom::Geometry2D loaded;
         if (!loaded.importState(std::move(vertices),std::move(edges),std::move(polylines),std::move(groups)))
             throw std::runtime_error("Geometry connectivity or metadata validation failed");
-        if (QMessageBox::question(this, "Load Geometry", "Replace the current geometry with the loaded file?\nThe Cartesian mesh will be preserved.") != QMessageBox::Yes) return;
+        if (confirm && QMessageBox::question(this, "Load Geometry", "Replace the current geometry with the loaded file?\nThe Cartesian mesh will be preserved.") != QMessageBox::Yes) return false;
         checkpoint();
         cancelDrawing();
         geometry_=std::move(loaded);
@@ -2634,8 +2661,11 @@ void Gui2DWindow::loadGeometry()
         geometryFilePath_=filename;
         redrawGeometry();
         outputText_->append("Loaded geometry: " + filename);
+        recordScript("eb.load_geometry(" + scriptString(filename) + ")");
+        return true;
     } catch (const std::exception& e) {
         QMessageBox::warning(this, "Load Geometry", QString("Invalid geometry file: %1").arg(e.what()));
+        return false;
     }
 }
 
@@ -2826,14 +2856,7 @@ void Gui2DWindow::createRegion()
             QMessageBox::warning(dialog, "Region", "Enter a region name.");
             return;
         }
-        geom::RegionSeed candidate{computeMesh_.allocateRegionId(), name->text().trimmed().toStdString(),
-                             {x->value(), y->value()},
-                             static_cast<geom::RegionSeedType>(type->currentIndex())};
-        computeMesh_.regionSeeds().push_back(std::move(candidate));
-        computeMesh_.clear();
-        invalidateCellClassification();
-        updateGenerateMeshAction();
-        refreshRegionsTree();
+        addScriptRegion(name->text().trimmed(), x->value(), y->value(), type->currentIndex());
         dialog->accept();
     });
     connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
@@ -3004,6 +3027,7 @@ void Gui2DWindow::showMeshProperties()
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     if (dialog.exec() != QDialog::Accepted) return;
     computeMesh_.setTargetCellSize(size->value());
+    recordScript("eb.set_target_cell_size(" + QString::number(size->value(), 'g', 17) + ")");
     meshStyles_ = styles;
     redrawClassifiedMesh();
 }
@@ -3063,4 +3087,19 @@ void Gui2DWindow::redrawClassifiedMesh()
         item->setVisible(!visibility || visibility->isChecked());
         classifiedMeshItems_[i] = item;
     }
+}
+
+void Gui2DWindow::addScriptRegion(const QString& name, double x, double y, int type)
+{
+    if (name.trimmed().isEmpty() || !std::isfinite(x) || !std::isfinite(y) || type < 0 || type > 2)
+        throw std::invalid_argument("Invalid region parameters");
+    geom::RegionSeed candidate{computeMesh_.allocateRegionId(), name.toStdString(),
+                               {x, y}, static_cast<geom::RegionSeedType>(type)};
+    computeMesh_.regionSeeds().push_back(std::move(candidate));
+    computeMesh_.clear();
+    invalidateCellClassification();
+    updateGenerateMeshAction();
+    refreshRegionsTree();
+    recordScript("eb.create_region(" + scriptString(name) + ", " + QString::number(x, 'g', 17)
+        + ", " + QString::number(y, 'g', 17) + ", " + QString::number(type) + ")");
 }

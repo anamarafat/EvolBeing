@@ -12,6 +12,7 @@
 #include <QPointF>
 #include <QColor>
 #include <optional>
+#include <QFile>
 #include <array>
 #include <vector>
 #include <functional>
@@ -94,6 +95,15 @@ class Gui2DWindow : public QMainWindow
         void checkpoint(bool topologyChanged = true);
         void undoGeometry();
         void redoGeometry();
+        QFile scriptFile_;
+        bool replayingScript_ = false;
+        void startScriptRecording();
+        void stopScriptRecording();
+        void loadScript();
+        void recordScript(const QString& command);
+        bool loadGeometryFile(const QString& filename, bool confirm);
+        bool saveGeometryFile(const QString& filename);
+        void addScriptRegion(const QString& name, double x, double y, int type);
         void saveGeometry();
         void loadGeometry();
         void scaleGeometry();

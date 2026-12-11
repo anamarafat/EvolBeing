@@ -3,6 +3,15 @@ cmake_minimum_required(VERSION 3.20)
 project(EvolBeing_Gen_Alpha LANGUAGES CXX)
 
 find_package(Qt6 REQUIRED COMPONENTS Widgets)
+set(PYBIND11_FINDPYTHON ON)
+find_package(Python 3.14 REQUIRED COMPONENTS Interpreter Development.Embed)
+execute_process(COMMAND "${Python_EXECUTABLE}" -m pybind11 --cmakedir
+    OUTPUT_VARIABLE _pybind11_dir OUTPUT_STRIP_TRAILING_WHITESPACE
+    RESULT_VARIABLE _pybind11_result)
+if(_pybind11_result EQUAL 0)
+    list(PREPEND CMAKE_PREFIX_PATH "${_pybind11_dir}")
+endif()
+find_package(pybind11 3.0 CONFIG REQUIRED)
 
 add_library(GeomCore STATIC 
     src/SurfaceMesh.cpp
@@ -24,6 +33,7 @@ add_executable(EvolBeing_Gen_Alpha
             app/main.cpp
             app/MainWindow.cpp
             include/MainWindow.hpp
+            app/ScriptEngine.cpp
             app/Gui2DWindow.cpp
             include/Gui2DWindow.hpp
             app/MeshGraphicsView.cpp
@@ -37,6 +47,7 @@ target_link_libraries(EvolBeing_Gen_Alpha
                       PRIVATE 
                         GeomCore
                         Qt6::Widgets
+                        pybind11::embed
                       )
 
 if(MSVC)

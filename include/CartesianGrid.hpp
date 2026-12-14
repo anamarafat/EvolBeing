@@ -34,7 +34,7 @@ namespace geom
         std::vector<Face*> faces;
 
         // Bitwise flags
-        flagType flags = FLAG_DEAD;
+        flagType flag = FLAG_DEAD;
     };
 
 
@@ -53,7 +53,7 @@ namespace geom
         std::vector<Node*> nodes;
 
         // Bitwise flags
-        flagType flags = FLAG_DEAD;
+        flagType flag = FLAG_DEAD;
     };
 
     struct Face
@@ -74,7 +74,7 @@ namespace geom
         std::uint8_t numChildren = 0;
 
         // Bitwise flags
-        flagType flags = FLAG_DEAD;
+        flagType flag = FLAG_DEAD;
     };
 
     /* Thread Business */

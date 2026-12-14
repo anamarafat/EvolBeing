@@ -121,6 +121,7 @@ class Gui2DWindow : public QMainWindow
         // Order: Active, Geometry, Dead.
         std::array<MeshCellStyle, 3> meshStyles_{};
         std::array<QGraphicsPathItem*, 3> classifiedMeshItems_{};
+        bool meshClassificationValid_ = false;
         void showMeshProperties();
         void redrawClassifiedMesh();
         void clearClassifiedMesh();

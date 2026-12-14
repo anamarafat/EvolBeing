@@ -671,10 +671,12 @@ void Gui2DWindow::generate_compute_mesh()
     // Reset classification data, but keep old graphics until computation returns.
     for (std::uint32_t j = 0; j < grid_.ny(); ++j)
         for (std::uint32_t i = 0; i < grid_.nx(); ++i)
-            grid_.cellAt(i, j)->classification = geom::CellClassification::Unclassified;
+            geom::clearFlags(grid_.cellAt(i, j)->flag);
     outputText_->append("Launching Meshing...");
     outputText_->append("Computing regions...");
+    meshClassificationValid_ = false;
     const bool success = computeMesh_.computeMesh(finalizedGeometry_, geometry_, grid_);
+    meshClassificationValid_ = success;
     if (!success)
         outputText_->append("Compute Mesh failed:");
     
@@ -844,6 +846,7 @@ void Gui2DWindow::createBoundingBox()
     finishDrawing();
     clearGeometryGraphics();
 
+    meshClassificationValid_ = false;
     clearClassifiedMesh();
     grid_.generate(
         static_cast<std::uint32_t>(nxReal),
@@ -938,6 +941,12 @@ void Gui2DWindow::redrawMeshGraphics()
     scene_->setSceneRect(QRectF(x0, y0, width, height)
         .united(scene_->itemsBoundingRect()).adjusted(-margin, -margin, margin, margin));
     fitMeshView();
+}
+
+static QString formatEntityFlag(geom::flagType flag)
+{
+    return QStringLiteral("0x") + QString::number(static_cast<unsigned int>(flag), 16)
+        .rightJustified(2, QLatin1Char('0')).toUpper();
 }
 
 void Gui2DWindow::handleMeshClick(const QPointF& scenePos)
@@ -1039,7 +1048,7 @@ void Gui2DWindow::handleMeshClick(const QPointF& scenePos)
                 .arg(i)
                 .arg(j)
                 .arg(cell->faces.size())
-                .arg(cell->flags));
+                .arg(formatEntityFlag(cell->flag)));
     }
     else if (selectionMode_ == SelectionMode::Face)
     {
@@ -1141,7 +1150,7 @@ void Gui2DWindow::handleMeshClick(const QPointF& scenePos)
                 .arg(face->neighbor
                     ? QString::number(face->neighbor->id)
                     : "Boundary")
-                .arg(face->flags)
+                .arg(formatEntityFlag(face->flag))
         );
     }
     else if (selectionMode_ == SelectionMode::Node)
@@ -1259,7 +1268,7 @@ void Gui2DWindow::handleMeshClick(const QPointF& scenePos)
                 .arg(node->thread
                     ? QString::number(node->thread->id)
                     : "None")
-                .arg(node->flags)
+                .arg(formatEntityFlag(node->flag))
         );
     }
 
@@ -2452,17 +2461,17 @@ void Gui2DWindow::printSelectedInfo()
     else if (selectedNode_)
         outputText_->append(QString("Mesh node %1: (%2,%3), faces=%4, flags=%5")
             .arg(selectedNode_->id).arg(selectedNode_->x).arg(selectedNode_->y)
-            .arg(selectedNode_->faces.size()).arg(selectedNode_->flags));
+            .arg(selectedNode_->faces.size()).arg(formatEntityFlag(selectedNode_->flag)));
     else if (selectedFace_)
         outputText_->append(QString("Mesh face %1: nodes %2-%3, owner=%4, neighbor=%5, flags=%6")
             .arg(selectedFace_->id).arg(selectedFace_->inode ? QString::number(selectedFace_->inode->id):"none")
             .arg(selectedFace_->jnode ? QString::number(selectedFace_->jnode->id):"none")
             .arg(selectedFace_->owner ? QString::number(selectedFace_->owner->id):"none")
             .arg(selectedFace_->neighbor ? QString::number(selectedFace_->neighbor->id):"none")
-            .arg(selectedFace_->flags));
+            .arg(formatEntityFlag(selectedFace_->flag)));
     else if (selectedCell_)
         outputText_->append(QString("Mesh cell %1: %2 faces, %3 nodes, flags=%4")
-            .arg(selectedCell_->id).arg(selectedCell_->faces.size()).arg(selectedCell_->nodes.size()).arg(selectedCell_->flags));
+            .arg(selectedCell_->id).arg(selectedCell_->faces.size()).arg(selectedCell_->nodes.size()).arg(formatEntityFlag(selectedCell_->flag)));
     else
         outputText_->append("Info: no selected mesh or geometry entity.");
 }
@@ -3043,30 +3052,27 @@ void Gui2DWindow::clearClassifiedMesh()
 
 void Gui2DWindow::invalidateCellClassification()
 {
+    meshClassificationValid_ = false;
     clearClassifiedMesh();
     for (std::uint32_t j = 0; j < grid_.ny(); ++j)
         for (std::uint32_t i = 0; i < grid_.nx(); ++i)
             if (auto* cell = grid_.cellAt(i, j))
-                cell->classification = geom::CellClassification::Unclassified;
+                geom::clearFlags(cell->flag);
 }
 
 void Gui2DWindow::redrawClassifiedMesh()
 {
     clearClassifiedMesh();
+    if (!meshClassificationValid_) return;
     std::array<QPainterPath, 3> paths;
     for (std::uint32_t j = 0; j < grid_.ny(); ++j)
         for (std::uint32_t i = 0; i < grid_.nx(); ++i)
         {
             const auto* cell = grid_.cellAt(i, j);
             if (!cell || cell->nodes.empty()) continue;
-            std::size_t index;
-            switch (cell->classification)
-            {
-            case geom::CellClassification::Active: index = 0; break;
-            case geom::CellClassification::Geometry: index = 1; break;
-            case geom::CellClassification::Dead: index = 2; break;
-            default: continue;
-            }
+            // Geometry colour takes precedence when both bits are set.
+            const std::size_t index = geom::hasFlag(cell->flag, geom::FLAG_GEOMETRY) ? 1
+                : geom::hasFlag(cell->flag, geom::FLAG_ACTIVE) ? 0 : 2;
             double xmin = cell->nodes.front()->x, xmax = xmin;
             double ymin = cell->nodes.front()->y, ymax = ymin;
             for (const auto* node : cell->nodes)

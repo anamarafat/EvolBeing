@@ -123,7 +123,7 @@ namespace geom
                 node->y = y0_ + static_cast<double>(j) * cellSize_;
 
                 node->thread = nt;
-                node->flags = 0;
+                node->flag = FLAG_DEAD;
 
                 node->faces.reserve(4);
 
@@ -163,7 +163,7 @@ namespace geom
                 cell->thread = ct;
                 cell->parent = nullptr;
                 cell->numChildren = 0;
-                cell->flags = 0;
+                cell->flag = FLAG_DEAD;
 
                 cell->faces.reserve(4);
                 cell->nodes.reserve(4);
@@ -207,7 +207,7 @@ namespace geom
 
                 face->parent = nullptr;
                 face->numChildren = 0;
-                face->flags = 0;
+                face->flag = FLAG_DEAD;
 
                 // Left and right adjacent cells.
                 // Boundary faces have one null pointer.
@@ -256,7 +256,7 @@ namespace geom
 
                 face->parent = nullptr;
                 face->numChildren = 0;
-                face->flags = 0;
+                face->flag = FLAG_DEAD;
 
                 // Upper and lower adjacent cells
                 // using screen-style Y-down indexing.

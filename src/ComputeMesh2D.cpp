@@ -77,7 +77,18 @@ namespace geom
                                              CartesianGrid& grid, 
                                              const GridDescriptor2D& gridDescriptor)
     {
-        std::queue<CellIndex2D> queue;
+        std::queue<CellIndex2D> cellQueue;
+        constexpr std::int32_t di[] = {-1, 1, 0, 0};
+        constexpr std::int32_t dj[] = {0, 0, -1, 1};
+
+        auto regionTypeToFlag = [](RegionSeedType type) noexcept -> flagType
+        {
+            if (type == RegionSeedType::Live)
+                return FLAG_ACTIVE;
+
+            return FLAG_DEAD;
+        };
+
 
         for(const auto& seed : regionSeeds_)
         {
@@ -87,29 +98,61 @@ namespace geom
             if(loop == nullptr)
                 continue;
 
-            const auto& type = seed.type;
+            const auto flag = regionTypeToFlag(seed.type);
             const auto& x = seed.vertex.x;
             const auto& y = seed.vertex.y;
 
             auto CellCartesianID = pointToCartesianIndex(gridDescriptor,x,y);
 
+            /* initial checks for startuing cell*/
             auto* cell = grid.cellAt(CellCartesianID.i, CellCartesianID.j);
-            if(cell == nullptr)
+            if(!cell)
             {
                 log("Could not find cell containing seed "+ seed.name);
                 return;
             }
-            //log("Seed "+ seed.name + "is contain in Cell " + "cellid: " + std::to_string(cell->id));
 
-            
+            if(hasFlag(cell->flag, FLAG_GEOMETRY))
+            {
+                log("Cell " +  std::to_string(cell->id) + " containing seed "+ seed.name + 
+                     " is a geometry cell");
+                return;
+            }
 
+            setFlag(cell->flag, flag);
+            cellQueue.push(CellCartesianID);
 
+            /*flood fill*/
+            while(!cellQueue.empty())
+            {
+                auto current = cellQueue.front();
+                cellQueue.pop();
 
+                for (int k = 0; k < 4; ++k)
+                { 
+                    auto next_i = current.i + di[k];   
+                    auto next_j = current.j + dj[k];   
 
+                    auto* nextCell = grid.cellAt(next_i, next_j);
+                    if(!nextCell)
+                        continue;
 
+                    /*skip already flagged*/
+                    if(hasFlag(nextCell->flag, flag))
+                        continue;
+
+                    setFlag(nextCell->flag, flag);
+
+                    /* terminate */
+                    if(hasFlag(nextCell->flag, FLAG_GEOMETRY))
+                    {
+                        setFlag(nextCell->flag, FLAG_ACTIVE);
+                        continue;
+                    }
+                    cellQueue.push({next_i, next_j});
+                }
+            }
         }
-
-
     }
 
     void ComputeMesh2D::classifyLoopCells(const FinalizedGeometry2D& finalizedGeometry,
@@ -328,7 +371,5 @@ namespace geom
                 return areaA < areaB;
             }); 
     }
-
-
 
 }

@@ -5,6 +5,8 @@
 #include <memory>
 #include <vector>
 
+#include "EntityFlags.hpp"
+
 namespace geom
 {
     using CellID = std::uint32_t;
@@ -32,15 +34,13 @@ namespace geom
         std::vector<Face*> faces;
 
         // Bitwise flags
-        std::uint32_t flags = 0;
+        flagType flags = FLAG_DEAD;
     };
 
-    enum class CellClassification : std::uint8_t { Unclassified, Active, Geometry, Dead };
 
     struct Cell
     {
         CellID id = 0;
-        CellClassification classification = CellClassification::Unclassified;
 
         // Hierarchy
         CellThread* thread = nullptr;
@@ -53,7 +53,7 @@ namespace geom
         std::vector<Node*> nodes;
 
         // Bitwise flags
-        std::uint32_t flags = 0;
+        flagType flags = FLAG_DEAD;
     };
 
     struct Face
@@ -74,7 +74,7 @@ namespace geom
         std::uint8_t numChildren = 0;
 
         // Bitwise flags
-        std::uint32_t flags = 0;
+        flagType flags = FLAG_DEAD;
     };
 
     /* Thread Business */

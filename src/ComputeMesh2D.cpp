@@ -8,6 +8,7 @@
 #include <cmath>
 #include <stdexcept>
 #include <utility>
+#include <queue>
 
 namespace geom
 {
@@ -31,14 +32,15 @@ namespace geom
         if (!generateCartesianComuteMesh(grid, loop, targetCellSize_))
             return false;
 
-        classifyCells(geometry, finalizedGeometry, grid, targetCellSize_);
+        classifyCells(geometry, grid, finalizedGeometry, targetCellSize_);
 
         return true;
     }
 
     /* Classify the cells in the starting cartesian grid which contains geometry entities*/
-    void ComputeMesh2D::classifyCells(const Geometry2D& geometry, const FinalizedGeometry2D& finalizedGeometry,
-                                      CartesianGrid& grid, const double cellSize)
+    void ComputeMesh2D::classifyCells(const Geometry2D& geometry, CartesianGrid& grid,
+                                      const FinalizedGeometry2D& finalizedGeometry, 
+                                      const double cellSize)
     {
         loopPolyLineSet polyLineMeshed;
 
@@ -52,7 +54,7 @@ namespace geom
         {
             Cell* cell = grid.cellAt(i, j);
             if (cell)
-                cell->classification = CellClassification::Geometry;
+                setFlag(cell->flag, FLAG_GEOMETRY);
             else
                 return false;
             return true; // Continue traversal
@@ -63,10 +65,51 @@ namespace geom
                           polyLineMeshed, DDATraversalMode::Conservative);
 
         /* Flood fill cells */
-
+        classifyComputeCells(finalizedGeometry, grid, gridDescriptor);
+            
         /* Classify Remaining Polyline Cells */
         classifyPolyLineCells(geometry, visitor, gridDescriptor,
                               polyLineMeshed, DDATraversalMode::Conservative);
+    }
+
+    /* function classifies interior cells using seed, looped geom cells and BFS flood fill*/
+    void ComputeMesh2D::classifyComputeCells(const FinalizedGeometry2D& finalizedGeometry,
+                                             CartesianGrid& grid, 
+                                             const GridDescriptor2D& gridDescriptor)
+    {
+        std::queue<CellIndex2D> queue;
+
+        for(const auto& seed : regionSeeds_)
+        {
+
+            /* skip if seed is not associated with a loop*/
+            const auto* loop = seed.loops.empty() ? nullptr : seed.loops.back();
+            if(loop == nullptr)
+                continue;
+
+            const auto& type = seed.type;
+            const auto& x = seed.vertex.x;
+            const auto& y = seed.vertex.y;
+
+            auto CellCartesianID = pointToCartesianIndex(gridDescriptor,x,y);
+
+            auto* cell = grid.cellAt(CellCartesianID.i, CellCartesianID.j);
+            if(cell == nullptr)
+            {
+                log("Could not find cell containing seed "+ seed.name);
+                return;
+            }
+            //log("Seed "+ seed.name + "is contain in Cell " + "cellid: " + std::to_string(cell->id));
+
+            
+
+
+
+
+
+        }
+
+
     }
 
     void ComputeMesh2D::classifyLoopCells(const FinalizedGeometry2D& finalizedGeometry,

@@ -69,14 +69,16 @@ namespace geom
             bool generateCartesianComuteMesh(CartesianGrid& grid, const GeometryLoop2D* loop,
                                              const double cellSize);
             const GeometryLoop2D* largestSeededLoop();
-            void classifyCells(const Geometry2D& geometry, const FinalizedGeometry2D& finalizedGeometry,
-                             CartesianGrid& grid, const double cellSize);
+            void classifyCells(const Geometry2D& geometry, CartesianGrid& grid,
+                               const FinalizedGeometry2D& finalizedGeometry, const double cellSize);
             void classifyLoopCells(const FinalizedGeometry2D& finalizedGeometry, 
                                    cellVisitor& visitor, const GridDescriptor2D &gridDescriptor,
                                    loopPolyLineSet &polyLineMeshed, DDATraversalMode mode);
             void classifyPolyLineCells(const Geometry2D& geometry, cellVisitor& visitor, 
                                        const GridDescriptor2D &gridDescriptor,
                                        loopPolyLineSet &polyLineMeshed, DDATraversalMode mode);
+            void classifyComputeCells(const FinalizedGeometry2D& finalizedGeometry,
+                                      CartesianGrid& grid, const GridDescriptor2D& gridDescriptor);
             
             double targetCellSize_ = 1.0;
             std::vector<RegionSeed> regionSeeds_;

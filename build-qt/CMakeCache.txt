@@ -1423,6 +1423,8 @@ _Python_INCLUDE_DIR:INTERNAL=C:/Users/amit3/AppData/Local/Python/pythoncore-3.14
 //Python Properties
 _Python_INTERPRETER_PROPERTIES:INTERNAL=Python;3;14;11;64;;cp314-win_amd64;;C:\Users\amit3\AppData\Local\Python\pythoncore-3.14-64\Lib;C:\Users\amit3\AppData\Local\Python\pythoncore-3.14-64\Lib;C:\Users\amit3\AppData\Local\Python\pythoncore-3.14-64\Lib\site-packages;C:\Users\amit3\AppData\Local\Python\pythoncore-3.14-64\Lib\site-packages
 _Python_INTERPRETER_SIGNATURE:INTERNAL=bdd87caa74ef89264e40a5899b34ae00
+//Interpreter reason failure
+_Python_Interpreter_REASON_FAILURE:INTERNAL=
 //Path to a library.
 _Python_LIBRARY_DEBUG:INTERNAL=_Python_LIBRARY_DEBUG-NOTFOUND
 //Path to a library.

@@ -31,6 +31,18 @@ namespace geom
         int32_t j;
     };
 
+    /* Find Cartesian indices */
+    inline CellIndex2D pointToCartesianIndex(const GridDescriptor2D& grid,
+                                             const double x, const double y)
+    {
+        CellIndex2D CartesianGridID;
+        CartesianGridID.i  = static_cast<std::int32_t>(
+                 std::floor((x - grid.x0) / grid.cellSize));
+        CartesianGridID.j = static_cast<std::int32_t>(
+                 std::floor((y - grid.y0) / grid.cellSize));
+        return CartesianGridID;
+    }
+
     inline int32_t sign(double x)
     {
         return (x >= 0) ? ((x > 0)? 1:0) : -1;

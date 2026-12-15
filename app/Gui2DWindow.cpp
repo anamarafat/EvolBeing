@@ -681,10 +681,10 @@ void Gui2DWindow::generate_compute_mesh()
         outputText_->append("Compute Mesh failed:");
     
     if (success) recordScript("eb.compute_mesh()");
-    else if (replayingScript_) throw std::runtime_error("Compute Mesh failed");
     /* Reconstruct Mesh Display */
     clearSelectionHighlight(); // Mesh regeneration invalidates entity pointers.
     redrawMeshGraphics(); // Also display the current grid on failure.
+    if (!success && replayingScript_) throw std::runtime_error("Compute Mesh failed");
 }
 
 void Gui2DWindow::updateGenerateMeshAction()
@@ -916,19 +916,24 @@ void Gui2DWindow::redrawMeshGraphics()
     const double width = grid_.nx() * h, height = grid_.ny() * h;
     QPen boxPen(theme_.boundingBox);
     boxPen.setWidth(0);
+    // Retain the rectangle for drawing bounds and fit-view, but hide its outline.
+    if (meshClassificationValid_) boxPen.setStyle(Qt::NoPen);
     boundingBoxItem_ = scene_->addRect(x0, y0, width, height, boxPen, Qt::NoBrush);
     QPainterPath path;
-    for (std::uint32_t i = 1; i < grid_.nx(); ++i)
+    if (!meshClassificationValid_)
     {
-        const double x = x0 + i * h;
-        path.moveTo(x, y0);
-        path.lineTo(x, y0 + height);
-    }
-    for (std::uint32_t j = 1; j < grid_.ny(); ++j)
-    {
-        const double y = y0 + j * h;
-        path.moveTo(x0, y);
-        path.lineTo(x0 + width, y);
+        for (std::uint32_t i = 1; i < grid_.nx(); ++i)
+        {
+            const double x = x0 + i * h;
+            path.moveTo(x, y0);
+            path.lineTo(x, y0 + height);
+        }
+        for (std::uint32_t j = 1; j < grid_.ny(); ++j)
+        {
+            const double y = y0 + j * h;
+            path.moveTo(x0, y);
+            path.lineTo(x0 + width, y);
+        }
     }
     QPen pen(theme_.gridLines);
     pen.setWidth(0);
@@ -941,6 +946,16 @@ void Gui2DWindow::redrawMeshGraphics()
     scene_->setSceneRect(QRectF(x0, y0, width, height)
         .united(scene_->itemsBoundingRect()).adjusted(-margin, -margin, margin, margin));
     fitMeshView();
+}
+
+static bool isRetainedMeshCell(const geom::Cell* cell) noexcept
+{
+    return cell && cell->flag != geom::FLAG_DEAD;
+}
+
+static bool isRetainedMeshFace(const geom::Face* face) noexcept
+{
+    return face && (isRetainedMeshCell(face->owner) || isRetainedMeshCell(face->neighbor));
 }
 
 static QString formatEntityFlag(geom::flagType flag)
@@ -1000,8 +1015,11 @@ void Gui2DWindow::handleMeshClick(const QPointF& scenePos)
         // Retrieve actual mesh cell
         geom::Cell* cell = grid_.cellAt(i, j);
 
-        if (!cell)
+        if (!cell || (meshClassificationValid_ && !isRetainedMeshCell(cell)))
+        {
+            clearSelectionHighlight();
             return;
+        }
 
         // NEW: If this cell is already selected, deselect it
         if (selectedCell_ == cell)
@@ -1107,7 +1125,7 @@ void Gui2DWindow::handleMeshClick(const QPointF& scenePos)
         }
 
         // Click wasn't close enough to a face
-        if (!face)
+        if (!face || (meshClassificationValid_ && !isRetainedMeshFace(face)))
         {
             clearSelectionHighlight();
             return;
@@ -1199,8 +1217,12 @@ void Gui2DWindow::handleMeshClick(const QPointF& scenePos)
 
         geom::Node* node = grid_.nodeAt(ni, nj);
 
-        if (!node)
+        if (!node || (meshClassificationValid_ &&
+            std::none_of(node->faces.begin(), node->faces.end(), isRetainedMeshFace)))
+        {
+            clearSelectionHighlight();
             return;
+        }
 
         // ----------------------------------------
         // 5. Deselect if already selected
@@ -3052,12 +3074,14 @@ void Gui2DWindow::clearClassifiedMesh()
 
 void Gui2DWindow::invalidateCellClassification()
 {
+    const bool wasValid = meshClassificationValid_;
     meshClassificationValid_ = false;
     clearClassifiedMesh();
     for (std::uint32_t j = 0; j < grid_.ny(); ++j)
         for (std::uint32_t i = 0; i < grid_.nx(); ++i)
             if (auto* cell = grid_.cellAt(i, j))
                 geom::clearFlags(cell->flag);
+    if (wasValid) redrawMeshGraphics();
 }
 
 void Gui2DWindow::redrawClassifiedMesh()
@@ -3069,7 +3093,7 @@ void Gui2DWindow::redrawClassifiedMesh()
         for (std::uint32_t i = 0; i < grid_.nx(); ++i)
         {
             const auto* cell = grid_.cellAt(i, j);
-            if (!cell || cell->nodes.empty()) continue;
+            if (!isRetainedMeshCell(cell) || cell->nodes.empty()) continue;
             // Geometry colour takes precedence when both bits are set.
             const std::size_t index = geom::hasFlag(cell->flag, geom::FLAG_GEOMETRY) ? 1
                 : geom::hasFlag(cell->flag, geom::FLAG_ACTIVE) ? 0 : 2;

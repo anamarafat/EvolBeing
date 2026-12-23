@@ -11,6 +11,7 @@
 #include <iterator>
 #include <type_traits>
 #include <utility>
+#include "EntityFlags.hpp"
 
 namespace geom
 {
@@ -110,6 +111,8 @@ namespace geom
         GeometryVertex2D* vertex0 = nullptr;
         GeometryVertex2D* vertex1 = nullptr;
         bool deleted = false;
+
+        flagType boundaryFlags = GEOM_UNASSIGNED;
     };
 
     // ----------------------------------------
@@ -127,6 +130,8 @@ namespace geom
         std::optional<double> thicknessOverride;
         bool closed = false;
         bool deleted = false; 
+
+        flagType boundaryFlags = GEOM_UNASSIGNED;
     };
 
     template<class T> class EntityStorage
@@ -294,6 +299,9 @@ namespace geom
         const EntityStorage<GeometryEdge2D>& edges() const noexcept;
         const EntityStorage<Polyline2D>& polylines() const noexcept;
 
+        EntityStorage<GeometryEdge2D>& edges() noexcept;
+        EntityStorage<Polyline2D>& polylines() noexcept;
+
         std::size_t vertexCount() const noexcept;
         std::size_t edgeCount() const noexcept;
         std::size_t polylineCount() const noexcept;
@@ -406,6 +414,8 @@ namespace geom
             void reverseLoop(GeometryLoop2D& loop);
             void computeLoopProperties(GeometryLoop2D& loop);
             bool finalizeLoopProperties();
+            void propagateBoundaryFlags(const Geometry2D& geometry);
+            void clearBoundaryFlags(Geometry2D& geometry);
 
     };
     

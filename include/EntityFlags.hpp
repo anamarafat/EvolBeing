@@ -14,6 +14,16 @@ namespace geom
         FLAG_SPECIES  = 0x04
     };
 
+    enum GeometryFlag : flagType
+    {
+        GEOM_UNASSIGNED = 0x00,
+        GEOM_WALL       = 0x01,
+        GEOM_ENTRANCE   = 0x02,
+        GEOM_EXIT       = 0x04,
+        GEOM_OBSTACLE   = 0x08,
+        GEOM_REGION     = 0x10
+    };
+
     inline void setFlag(flagType& flag, flagType mask) noexcept
     {
         flag |= mask;

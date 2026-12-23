@@ -189,6 +189,16 @@ namespace geom
         return polylines_;
     }
 
+    EntityStorage<GeometryEdge2D>& Geometry2D::edges() noexcept
+    {
+        return edges_;
+    }
+
+    EntityStorage<Polyline2D>& Geometry2D::polylines() noexcept
+    {
+        return polylines_;
+    }
+
     std::size_t Geometry2D::vertexCount() const noexcept
     {
         return vertices_.size();
@@ -1765,6 +1775,56 @@ namespace geom
         return errors_.empty();
     }
 
+    static flagType geometryTypeToFlag(GeometryType type) noexcept
+    {
+        switch (type)
+        {
+            case GeometryType::Wall:     return GEOM_WALL;
+            case GeometryType::Entrance: return GEOM_ENTRANCE;
+            case GeometryType::Exit:     return GEOM_EXIT;
+            case GeometryType::Obstacle: return GEOM_OBSTACLE;
+            case GeometryType::Region:   return GEOM_REGION;
+            default:                    return GEOM_UNASSIGNED;
+        }
+    }
+
+    void FinalizedGeometry2D::propagateBoundaryFlags(const Geometry2D& geometry)
+    {
+        for (const auto& thread : geometry.threads())
+        {
+            const auto flag = geometryTypeToFlag(thread.type);
+
+            for (auto* polyline : thread.polylines)
+            {
+                if (!polyline || polyline->deleted)
+                    continue;
+
+                setFlag(polyline->boundaryFlags, flag);
+
+                for (auto* edge : polyline->edges)
+                {
+                    if (!edge || edge->deleted)
+                        continue;
+
+                    setFlag(edge->boundaryFlags, flag);
+                }
+            }
+        }
+    }
+
+    void FinalizedGeometry2D::clearBoundaryFlags(Geometry2D& geometry)
+    {
+        for (auto& polyline : geometry.polylines())
+        {
+            clearFlags(polyline.boundaryFlags);
+        }
+
+        for (auto& edge : geometry.edges())
+        {
+            clearFlags(edge.boundaryFlags);
+        }
+    }
+
     bool FinalizedGeometry2D::finalize(const Geometry2D& geometry)
     {
         // Clear previous finalized topology.
@@ -1773,6 +1833,12 @@ namespace geom
         // Validate original geometry.
         if (!validateGeometry(geometry))
             return false;
+        
+        // Clear boundary flags from previous finalization.
+        clearBoundaryFlags(const_cast<Geometry2D&>(geometry));
+        
+        // Propagate boundary flags from geometry threads to polylines and edges.
+        propagateBoundaryFlags(geometry);
 
         // Construct half-edge topology.
         buildHalfEdges(geometry);

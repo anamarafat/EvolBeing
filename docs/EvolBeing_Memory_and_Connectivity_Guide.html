@@ -1,0 +1,587 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>EvolBeing | Memory and Connectivity Pools</title><style>*{box-sizing:border-box}body{margin:0;background:#f1f5f8;color:#203548;font:16px/1.65 system-ui,Arial,sans-serif}main{max-width:1000px;margin:auto;background:white;padding:40px 56px}header{border-bottom:3px solid #147d83;padding-bottom:22px}h1{font-size:38px;line-height:1.15;margin:8px 0}h2{font-size:25px;color:#174d60;margin-top:48px;border-bottom:1px solid #dbe5eb;padding-bottom:8px}h3{font-size:19px;margin-top:25px}nav{display:flex;flex-wrap:wrap;gap:10px 20px;margin:22px 0}a{color:#126c78}pre{background:#14283a;color:#edf6fc;padding:20px;border-radius:8px;overflow:auto;font-size:13px;line-height:1.55}figure{margin:22px 0;padding:20px;border:1px solid #dbe5eb;border-radius:8px;text-align:center}svg{max-width:100%;height:auto}figure svg{width:auto;max-height:1100px}figcaption,small{color:#536a7b;font-size:13px}.memory{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:12px 0 22px}.block{border:1px solid #52738b;border-radius:6px;padding:8px;background:#f0f7f8;text-align:center}.slots{display:flex;gap:2px;margin:5px 0}.slots span{background:#dceeed;border:1px solid #86b6b6;padding:8px 10px;font-family:monospace}.arrow{font-size:24px;color:#147d83}.note{border-left:4px solid #147d83;background:#eef7f7;padding:14px 18px;margin:20px 0}table{border-collapse:collapse;width:100%;font-size:14px}td,th{border-bottom:1px solid #dbe5eb;padding:10px;text-align:left}th{background:#eef5fa}footer{margin-top:40px;color:#536a7b;border-top:1px solid #dbe5eb;padding-top:15px}@media(max-width:650px){main{padding:24px 16px}h1{font-size:30px}figure{padding:8px}}@media print{body{background:white}main{padding:0}figure,.memory,pre{break-inside:avoid}nav{display:none}}</style></head><body><main><header><small>EVOLBEING · DEVELOPER LEARNING GUIDE</small><h1>Memory &amp; Connectivity Pools</h1><p>From contiguous storage to cell–geometry associations, step by step.</p></header><nav><a href="#concept">1. Concept</a><a href="#memory">2. Memory pool</a><a href="#connect">3. Connectivity pool</a><a href="#example">4. Worked example</a><a href="#read">5. Retrieval & release</a><a href="#integration">6. Integration</a></nav><h2 id="concept">1. The problem we are solving</h2><p>A Cartesian cell can intersect zero, one or many geometry edges. We store each actual edge once in a geometry pool, and store only its integer storage index in each cell’s connectivity list. This avoids duplicating geometry objects.</p><svg viewBox="0 0 600 220" role="img" aria-label="Two cells sharing a geometry edge"><g fill="#eef5fa" stroke="#52738b"><rect x="40" y="25" width="180" height="160"/><rect x="220" y="25" width="180" height="160"/></g><path d="M65 155 L375 55" stroke="#d97706" stroke-width="5"/><g font-family="Arial" font-size="16" fill="#17324a"><text x="65" y="50">Cell A</text><text x="245" y="50">Cell B</text><text x="410" y="90">Edge 12</text><text x="410" y="112">stored once</text><text x="65" y="205">A references 12</text><text x="245" y="205">B references 12</text></g></svg><div class="note"><b>Three separate roles:</b> MemoryPool owns storage; ConnectivityPool links blocks of indices; each cell holds firstBlock and count.</div><h2 id="memory">2. MemoryPool.hpp: physical storage</h2><pre><code>template&lt;typename T, std::size_t BlockCapacity&gt;
+class MemoryPool {
+    std::vector&lt;T&gt; data_;
+    std::vector&lt;PoolIndex&gt; freeBlocks_;
+    std::vector&lt;std::uint8_t&gt; allocated_;
+    // ...
+};</code></pre><p>T is the object type. BlockCapacity is the number of consecutive T objects acquired together. All constructed objects live in one contiguous vector. The free list stores released block IDs; allocated_ records which blocks are live.</p><h3>Same T, different allocation size</h3><pre><code>using Block = ConnectivityBlock&lt;4&gt;;
+MemoryPool&lt;Block, 1&gt; poolA;
+MemoryPool&lt;Block, 2&gt; poolB;</code></pre><p>After three allocations in each pool:</p><b>poolA — three objects</b><div class="memory"><div class="block"><small>Pool block 0</small><div class="slots"><span>T[0]</span></div></div><div class="block"><small>Pool block 1</small><div class="slots"><span>T[1]</span></div></div><div class="block"><small>Pool block 2</small><div class="slots"><span>T[2]</span></div></div></div><b>poolB — six objects</b><div class="memory"><div class="block"><small>Pool block 0</small><div class="slots"><span>T[0]</span><span>T[1]</span></div></div><div class="block"><small>Pool block 1</small><div class="slots"><span>T[2]</span><span>T[3]</span></div></div><div class="block"><small>Pool block 2</small><div class="slots"><span>T[4]</span><span>T[5]</span></div></div></div><p>Each T here is itself a complete ConnectivityBlock with four indices and a nextBlock field. The two capacities are independent.</p><pre><code>data_.resize((nBlocks + 1) * BlockCapacity);
+// blockCount():
+return data_.size() / BlockCapacity;
+// getBlock(blockID), after validation:
+return data_.data() + std::size_t(blockID) * BlockCapacity;</code></pre><p>getBlock(2) points to data_[2] in poolA, but data_[4] in poolB. reserve(n) reserves capacity for n blocks without constructing them; resize constructs new slots. Releasing a block never shifts other objects.</p><h3>Allocation flowchart</h3><figure><svg width="510pt" height="544pt"
+ viewBox="0.00 0.00 509.80 543.57" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<g id="graph0" class="graph" transform="scale(1 1) rotate(0) translate(14.4 529.17)">
+<title>G</title>
+<!-- start -->
+<g id="node1" class="node">
+<title>start</title>
+<ellipse fill="#eef5fa" stroke="#52738b" cx="119" cy="-496.38" rx="67.35" ry="18.27"/>
+<text text-anchor="middle" x="119" y="-493.58" font-family="Arial" font-size="11.00">allocateBlock()</text>
+</g>
+<!-- free -->
+<g id="node2" class="node">
+<title>free</title>
+<path fill="#eef5fa" stroke="#52738b" d="M107.28,-442.44C107.28,-442.44 11.72,-421.56 11.72,-421.56 5.86,-420.28 5.86,-417.72 11.72,-416.44 11.72,-416.44 107.28,-395.56 107.28,-395.56 113.14,-394.28 124.86,-394.28 130.72,-395.56 130.72,-395.56 226.28,-416.44 226.28,-416.44 232.14,-417.72 232.14,-420.28 226.28,-421.56 226.28,-421.56 130.72,-442.44 130.72,-442.44 124.86,-443.72 113.14,-443.72 107.28,-442.44"/>
+<text text-anchor="middle" x="119" y="-416.2" font-family="Arial" font-size="11.00">Free list nonempty?</text>
+</g>
+<!-- start&#45;&gt;free -->
+<g id="edge1" class="edge">
+<title>start&#45;&gt;free</title>
+<path fill="none" stroke="#52738b" d="M119,-477.9C119,-471.13 119,-463.12 119,-455.25"/>
+<polygon fill="#52738b" stroke="#52738b" points="122.5,-455.1 119,-445.1 115.5,-455.1 122.5,-455.1"/>
+</g>
+<!-- reuse -->
+<g id="node3" class="node">
+<title>reuse</title>
+<path fill="#eef5fa" stroke="#52738b" d="M135.5,-282C135.5,-282 56.5,-282 56.5,-282 50.5,-282 44.5,-276 44.5,-270 44.5,-270 44.5,-244 44.5,-244 44.5,-238 50.5,-232 56.5,-232 56.5,-232 135.5,-232 135.5,-232 141.5,-232 147.5,-238 147.5,-244 147.5,-244 147.5,-270 147.5,-270 147.5,-276 141.5,-282 135.5,-282"/>
+<text text-anchor="middle" x="96" y="-266.2" font-family="Arial" font-size="11.00">Take last free ID</text>
+<text text-anchor="middle" x="96" y="-254.2" font-family="Arial" font-size="11.00">Pop free list</text>
+<text text-anchor="middle" x="96" y="-242.2" font-family="Arial" font-size="11.00">Mark allocated</text>
+</g>
+<!-- free&#45;&gt;reuse -->
+<g id="edge2" class="edge">
+<title>free&#45;&gt;reuse</title>
+<path fill="none" stroke="#52738b" d="M115.51,-393.7C111.62,-366.64 105.3,-322.71 100.91,-292.19"/>
+<polygon fill="#52738b" stroke="#52738b" points="104.34,-291.41 99.45,-282 97.41,-292.4 104.34,-291.41"/>
+<text text-anchor="middle" x="121.5" y="-369" font-family="Arial" font-size="10.00">Yes</text>
+</g>
+<!-- limit -->
+<g id="node4" class="node">
+<title>limit</title>
+<path fill="#eef5fa" stroke="#52738b" d="M258.21,-347.75C258.21,-347.75 145.79,-326.25 145.79,-326.25 139.89,-325.13 139.89,-322.87 145.79,-321.75 145.79,-321.75 258.21,-300.25 258.21,-300.25 264.11,-299.13 275.89,-299.13 281.79,-300.25 281.79,-300.25 394.21,-321.75 394.21,-321.75 400.11,-322.87 400.11,-325.13 394.21,-326.25 394.21,-326.25 281.79,-347.75 281.79,-347.75 275.89,-348.87 264.11,-348.87 258.21,-347.75"/>
+<text text-anchor="middle" x="270" y="-321.2" font-family="Arial" font-size="11.00">Capacity limit reached?</text>
+</g>
+<!-- free&#45;&gt;limit -->
+<g id="edge3" class="edge">
+<title>free&#45;&gt;limit</title>
+<path fill="none" stroke="#52738b" d="M149.19,-399.4C172.44,-385.08 204.79,-365.16 230.16,-349.54"/>
+<polygon fill="#52738b" stroke="#52738b" points="232.14,-352.43 238.82,-344.2 228.47,-346.47 232.14,-352.43"/>
+<text text-anchor="middle" x="206.5" y="-369" font-family="Arial" font-size="10.00">No</text>
+</g>
+<!-- ret -->
+<g id="node9" class="node">
+<title>ret</title>
+<ellipse fill="#eef5fa" stroke="#52738b" cx="155" cy="-19" rx="70.92" ry="18.27"/>
+<text text-anchor="middle" x="155" y="-16.2" font-family="Arial" font-size="11.00">Return block ID</text>
+</g>
+<!-- reuse&#45;&gt;ret -->
+<g id="edge9" class="edge">
+<title>reuse&#45;&gt;ret</title>
+<path fill="none" stroke="#52738b" d="M102.09,-231.63C113.15,-187.38 136.47,-94.11 148.1,-47.59"/>
+<polygon fill="#52738b" stroke="#52738b" points="151.57,-48.17 150.6,-37.62 144.78,-46.47 151.57,-48.17"/>
+</g>
+<!-- err -->
+<g id="node5" class="node">
+<title>err</title>
+<path fill="#fff0e5" stroke="#52738b" d="M239.5,-209C239.5,-209 146.5,-209 146.5,-209 140.5,-209 134.5,-203 134.5,-197 134.5,-197 134.5,-185 134.5,-185 134.5,-179 140.5,-173 146.5,-173 146.5,-173 239.5,-173 239.5,-173 245.5,-173 251.5,-179 251.5,-185 251.5,-185 251.5,-197 251.5,-197 251.5,-203 245.5,-209 239.5,-209"/>
+<text text-anchor="middle" x="193" y="-188.2" font-family="Arial" font-size="11.00">Throw length_error</text>
+</g>
+<!-- limit&#45;&gt;err -->
+<g id="edge4" class="edge">
+<title>limit&#45;&gt;err</title>
+<path fill="none" stroke="#52738b" d="M256.76,-300.48C243.27,-277.52 222.35,-241.94 208.19,-217.84"/>
+<polygon fill="#52738b" stroke="#52738b" points="211.2,-216.06 203.12,-209.22 205.17,-219.61 211.2,-216.06"/>
+<text text-anchor="middle" x="253.5" y="-254.5" font-family="Arial" font-size="10.00">Yes</text>
+</g>
+<!-- grow -->
+<g id="node6" class="node">
+<title>grow</title>
+<path fill="#eef5fa" stroke="#52738b" d="M469,-216C469,-216 289,-216 289,-216 283,-216 277,-210 277,-204 277,-204 277,-178 277,-178 277,-172 283,-166 289,-166 289,-166 469,-166 469,-166 475,-166 481,-172 481,-178 481,-178 481,-204 481,-204 481,-210 475,-216 469,-216"/>
+<text text-anchor="middle" x="379" y="-200.2" font-family="Arial" font-size="11.00">n = blockCount()</text>
+<text text-anchor="middle" x="379" y="-188.2" font-family="Arial" font-size="11.00">Append allocated flag</text>
+<text text-anchor="middle" x="379" y="-176.2" font-family="Arial" font-size="11.00">Resize data to (n+1) × BlockCapacity</text>
+</g>
+<!-- limit&#45;&gt;grow -->
+<g id="edge5" class="edge">
+<title>limit&#45;&gt;grow</title>
+<path fill="none" stroke="#52738b" d="M288,-301.37C305.49,-280.34 332.27,-248.16 352.26,-224.14"/>
+<polygon fill="#52738b" stroke="#52738b" points="355.04,-226.26 358.75,-216.34 349.66,-221.79 355.04,-226.26"/>
+<text text-anchor="middle" x="349.5" y="-254.5" font-family="Arial" font-size="10.00">No</text>
+</g>
+<!-- ok -->
+<g id="node7" class="node">
+<title>ok</title>
+<path fill="#eef5fa" stroke="#52738b" d="M337.31,-130.29C337.31,-130.29 248.69,-109.71 248.69,-109.71 242.84,-108.36 242.84,-105.64 248.69,-104.29 248.69,-104.29 337.31,-83.71 337.31,-83.71 343.16,-82.36 354.84,-82.36 360.69,-83.71 360.69,-83.71 449.31,-104.29 449.31,-104.29 455.16,-105.64 455.16,-108.36 449.31,-109.71 449.31,-109.71 360.69,-130.29 360.69,-130.29 354.84,-131.64 343.16,-131.64 337.31,-130.29"/>
+<text text-anchor="middle" x="349" y="-104.2" font-family="Arial" font-size="11.00">Resize succeeds?</text>
+</g>
+<!-- grow&#45;&gt;ok -->
+<g id="edge6" class="edge">
+<title>grow&#45;&gt;ok</title>
+<path fill="none" stroke="#52738b" d="M370.16,-165.84C367.28,-157.96 364.03,-149.08 360.96,-140.69"/>
+<polygon fill="#52738b" stroke="#52738b" points="364.19,-139.33 357.47,-131.14 357.62,-141.74 364.19,-139.33"/>
+</g>
+<!-- rollback -->
+<g id="node8" class="node">
+<title>rollback</title>
+<path fill="#fff0e5" stroke="#52738b" d="M405,-38C405,-38 293,-38 293,-38 287,-38 281,-32 281,-26 281,-26 281,-12 281,-12 281,-6 287,0 293,0 293,0 405,0 405,0 411,0 417,-6 417,-12 417,-12 417,-26 417,-26 417,-32 411,-38 405,-38"/>
+<text text-anchor="middle" x="349" y="-22.2" font-family="Arial" font-size="11.00">Remove appended flag</text>
+<text text-anchor="middle" x="349" y="-10.2" font-family="Arial" font-size="11.00">Rethrow exception</text>
+</g>
+<!-- ok&#45;&gt;rollback -->
+<g id="edge7" class="edge">
+<title>ok&#45;&gt;rollback</title>
+<path fill="none" stroke="#52738b" d="M349,-80.66C349,-70.51 349,-58.77 349,-48.34"/>
+<polygon fill="#52738b" stroke="#52738b" points="352.5,-48.07 349,-38.07 345.5,-48.07 352.5,-48.07"/>
+<text text-anchor="middle" x="355.5" y="-57" font-family="Arial" font-size="10.00">No</text>
+</g>
+<!-- ok&#45;&gt;ret -->
+<g id="edge8" class="edge">
+<title>ok&#45;&gt;ret</title>
+<path fill="none" stroke="#52738b" d="M311.59,-89.42C279.29,-75.1 232.58,-54.39 198.59,-39.32"/>
+<polygon fill="#52738b" stroke="#52738b" points="199.92,-36.09 189.36,-35.23 197.09,-42.49 199.92,-36.09"/>
+<text text-anchor="middle" x="273" y="-57" font-family="Arial" font-size="10.00">Yes: ID n</text>
+</g>
+</g>
+</svg>
+<figcaption>Normal allocation and the explicit resize rollback in the proposed header. Other vector allocation failures also propagate.</figcaption></figure><h3>Release and reuse</h3><p>With three allocated blocks, releaseBlock(1) changes allocated_ from [1,1,1] to [1,0,1] and freeBlocks_ to [1]. The next allocation returns ID 1 and marks it live. The vector size stays unchanged. Old contents remain until overwritten.</p><div class="note">Vector growth may relocate storage. Keep IDs, not long-lived pointers. IDs remain stable through growth, but a released ID can be reused for a different object.</div><h2 id="connect">3. ConnectivityPool.hpp: logical relationships</h2><pre><code>struct ConnectivityList {
+    PoolIndex firstBlock = INVALID_POOL_INDEX;
+    std::uint32_t count = 0;
+};
+template&lt;std::size_t Capacity&gt;
+struct ConnectivityBlock {
+    PoolIndex indices[Capacity]{};
+    PoolIndex nextBlock = INVALID_POOL_INDEX;
+};
+// Inside ConnectivityPool&lt;Capacity&gt;:
+using Block = ConnectivityBlock&lt;Capacity&gt;;
+MemoryPool&lt;Block, 1&gt; pool_;</code></pre><p>One cell has one ConnectivityList. An empty list has count = 0 and firstBlock = INVALID. A block has no individual count: all blocks except the final one are full. The total count tells us how many slots to read. INVALID is an index sentinel, not a count.</p><p>With Capacity = 4, a list of six items could occupy blocks 3 and 7:</p><div class="memory"><div class="block"><small>Block 3</small><div class="slots"><span>12</span><span>18</span><span>24</span><span>31</span></div><small>nextBlock = 7</small></div><div class="arrow">→</div><div class="block"><small>Block 7</small><div class="slots"><span>42</span><span>56</span><span>—</span><span>—</span></div><small>nextBlock = INVALID</small></div></div><p>firstBlock = 3; count = 6. Blocks 3 and 7 need not be adjacent, although the entire backing vector is contiguous. The arrows are integer IDs, not memory pointers.</p><h3>Insertion flowchart</h3><figure><svg width="509pt" height="938pt"
+ viewBox="0.00 0.00 508.80 938.34" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<g id="graph0" class="graph" transform="scale(1 1) rotate(0) translate(14.4 923.94)">
+<title>G</title>
+<!-- start -->
+<g id="node1" class="node">
+<title>start</title>
+<ellipse fill="#eef5fa" stroke="#52738b" cx="127" cy="-891.15" rx="91.43" ry="18.27"/>
+<text text-anchor="middle" x="127" y="-888.35" font-family="Arial" font-size="11.00">insert(list, entityIndex)</text>
+</g>
+<!-- valid -->
+<g id="node2" class="node">
+<title>valid</title>
+<path fill="#eef5fa" stroke="#52738b" d="M115.5,-836.33C115.5,-836.33 11.5,-805.21 11.5,-805.21 5.75,-803.49 5.75,-800.05 11.5,-798.33 11.5,-798.33 115.5,-767.21 115.5,-767.21 121.25,-765.49 132.75,-765.49 138.5,-767.21 138.5,-767.21 242.5,-798.33 242.5,-798.33 248.25,-800.05 248.25,-803.49 242.5,-805.21 242.5,-805.21 138.5,-836.33 138.5,-836.33 132.75,-838.05 121.25,-838.05 115.5,-836.33"/>
+<text text-anchor="middle" x="127" y="-804.97" font-family="Arial" font-size="11.00">Valid index and count</text>
+<text text-anchor="middle" x="127" y="-792.97" font-family="Arial" font-size="11.00">not at maximum?</text>
+</g>
+<!-- start&#45;&gt;valid -->
+<g id="edge1" class="edge">
+<title>start&#45;&gt;valid</title>
+<path fill="none" stroke="#52738b" d="M127,-872.47C127,-865.88 127,-858.04 127,-850.05"/>
+<polygon fill="#52738b" stroke="#52738b" points="130.5,-849.92 127,-839.92 123.5,-849.92 130.5,-849.92"/>
+</g>
+<!-- err -->
+<g id="node3" class="node">
+<title>err</title>
+<path fill="#fff0e5" stroke="#52738b" d="M146,-712.77C146,-712.77 66,-712.77 66,-712.77 60,-712.77 54,-706.77 54,-700.77 54,-700.77 54,-688.77 54,-688.77 54,-682.77 60,-676.77 66,-676.77 66,-676.77 146,-676.77 146,-676.77 152,-676.77 158,-682.77 158,-688.77 158,-688.77 158,-700.77 158,-700.77 158,-706.77 152,-712.77 146,-712.77"/>
+<text text-anchor="middle" x="106" y="-691.97" font-family="Arial" font-size="11.00">Throw exception</text>
+</g>
+<!-- valid&#45;&gt;err -->
+<g id="edge2" class="edge">
+<title>valid&#45;&gt;err</title>
+<path fill="none" stroke="#52738b" d="M120.01,-765.81C117.2,-751.78 114.02,-735.86 111.4,-722.75"/>
+<polygon fill="#52738b" stroke="#52738b" points="114.83,-722.05 109.43,-712.93 107.96,-723.42 114.83,-722.05"/>
+<text text-anchor="middle" x="122.5" y="-739.77" font-family="Arial" font-size="10.00">No</text>
+</g>
+<!-- empty -->
+<g id="node4" class="node">
+<title>empty</title>
+<path fill="#eef5fa" stroke="#52738b" d="M253.56,-717.14C253.56,-717.14 194.44,-698.4 194.44,-698.4 188.72,-696.58 188.72,-692.96 194.44,-691.14 194.44,-691.14 253.56,-672.4 253.56,-672.4 259.28,-670.58 270.72,-670.58 276.44,-672.4 276.44,-672.4 335.56,-691.14 335.56,-691.14 341.28,-692.96 341.28,-696.58 335.56,-698.4 335.56,-698.4 276.44,-717.14 276.44,-717.14 270.72,-718.96 259.28,-718.96 253.56,-717.14"/>
+<text text-anchor="middle" x="265" y="-691.97" font-family="Arial" font-size="11.00">count == 0?</text>
+</g>
+<!-- valid&#45;&gt;empty -->
+<g id="edge3" class="edge">
+<title>valid&#45;&gt;empty</title>
+<path fill="none" stroke="#52738b" d="M162.18,-774C184.18,-757.27 212.26,-735.9 233.52,-719.72"/>
+<polygon fill="#52738b" stroke="#52738b" points="235.76,-722.42 241.6,-713.58 231.52,-716.85 235.76,-722.42"/>
+<text text-anchor="middle" x="217.5" y="-739.77" font-family="Arial" font-size="10.00">Yes</text>
+</g>
+<!-- first -->
+<g id="node5" class="node">
+<title>first</title>
+<path fill="#eef5fa" stroke="#52738b" d="M244,-625.77C244,-625.77 108,-625.77 108,-625.77 102,-625.77 96,-619.77 96,-613.77 96,-613.77 96,-587.77 96,-587.77 96,-581.77 102,-575.77 108,-575.77 108,-575.77 244,-575.77 244,-575.77 250,-575.77 256,-581.77 256,-587.77 256,-587.77 256,-613.77 256,-613.77 256,-619.77 250,-625.77 244,-625.77"/>
+<text text-anchor="middle" x="176" y="-609.97" font-family="Arial" font-size="11.00">Allocate first block</text>
+<text text-anchor="middle" x="176" y="-597.97" font-family="Arial" font-size="11.00">Reset nextBlock to INVALID</text>
+<text text-anchor="middle" x="176" y="-585.97" font-family="Arial" font-size="11.00">Set list.firstBlock</text>
+</g>
+<!-- empty&#45;&gt;first -->
+<g id="edge4" class="edge">
+<title>empty&#45;&gt;first</title>
+<path fill="none" stroke="#52738b" d="M246.13,-674.26C234.59,-662.33 219.56,-646.8 206.38,-633.17"/>
+<polygon fill="#52738b" stroke="#52738b" points="208.75,-630.59 199.28,-625.84 203.72,-635.46 208.75,-630.59"/>
+<text text-anchor="middle" x="232.5" y="-644.77" font-family="Arial" font-size="10.00">Yes</text>
+</g>
+<!-- begin -->
+<g id="node6" class="node">
+<title>begin</title>
+<path fill="#eef5fa" stroke="#52738b" d="M287.5,-542.77C287.5,-542.77 194.5,-542.77 194.5,-542.77 188.5,-542.77 182.5,-536.77 182.5,-530.77 182.5,-530.77 182.5,-518.77 182.5,-518.77 182.5,-512.77 188.5,-506.77 194.5,-506.77 194.5,-506.77 287.5,-506.77 287.5,-506.77 293.5,-506.77 299.5,-512.77 299.5,-518.77 299.5,-518.77 299.5,-530.77 299.5,-530.77 299.5,-536.77 293.5,-542.77 287.5,-542.77"/>
+<text text-anchor="middle" x="241" y="-521.97" font-family="Arial" font-size="11.00">blockID = firstBlock</text>
+</g>
+<!-- empty&#45;&gt;begin -->
+<g id="edge5" class="edge">
+<title>empty&#45;&gt;begin</title>
+<path fill="none" stroke="#52738b" d="M269.34,-669.84C272.85,-645.7 276.03,-607.56 268,-575.77 265.93,-567.56 262.21,-559.24 258.19,-551.81"/>
+<polygon fill="#52738b" stroke="#52738b" points="261.08,-549.82 253.02,-542.93 255.03,-553.34 261.08,-549.82"/>
+<text text-anchor="middle" x="280.5" y="-598.27" font-family="Arial" font-size="10.00">No</text>
+</g>
+<!-- first&#45;&gt;begin -->
+<g id="edge6" class="edge">
+<title>first&#45;&gt;begin</title>
+<path fill="none" stroke="#52738b" d="M197.28,-575.54C204.28,-567.57 212.07,-558.71 219.11,-550.69"/>
+<polygon fill="#52738b" stroke="#52738b" points="221.88,-552.84 225.85,-543.02 216.62,-548.22 221.88,-552.84"/>
+</g>
+<!-- next -->
+<g id="node7" class="node">
+<title>next</title>
+<path fill="#eef5fa" stroke="#52738b" d="M229.21,-471.52C229.21,-471.52 116.79,-450.02 116.79,-450.02 110.89,-448.9 110.89,-446.64 116.79,-445.52 116.79,-445.52 229.21,-424.02 229.21,-424.02 235.11,-422.9 246.89,-422.9 252.79,-424.02 252.79,-424.02 365.21,-445.52 365.21,-445.52 371.11,-446.64 371.11,-448.9 365.21,-450.02 365.21,-450.02 252.79,-471.52 252.79,-471.52 246.89,-472.64 235.11,-472.64 229.21,-471.52"/>
+<text text-anchor="middle" x="241" y="-444.97" font-family="Arial" font-size="11.00">nextBlock != INVALID?</text>
+</g>
+<!-- begin&#45;&gt;next -->
+<g id="edge7" class="edge">
+<title>begin&#45;&gt;next</title>
+<path fill="none" stroke="#52738b" d="M241,-506.75C241,-500.02 241,-492.02 241,-484.14"/>
+<polygon fill="#52738b" stroke="#52738b" points="244.5,-483.98 241,-473.98 237.5,-483.98 244.5,-483.98"/>
+</g>
+<!-- follow -->
+<g id="node8" class="node">
+<title>follow</title>
+<path fill="#eef5fa" stroke="#52738b" d="M254,-378.77C254,-378.77 158,-378.77 158,-378.77 152,-378.77 146,-372.77 146,-366.77 146,-366.77 146,-354.77 146,-354.77 146,-348.77 152,-342.77 158,-342.77 158,-342.77 254,-342.77 254,-342.77 260,-342.77 266,-348.77 266,-354.77 266,-354.77 266,-366.77 266,-366.77 266,-372.77 260,-378.77 254,-378.77"/>
+<text text-anchor="middle" x="206" y="-357.97" font-family="Arial" font-size="11.00">blockID = nextBlock</text>
+</g>
+<!-- next&#45;&gt;follow -->
+<g id="edge8" class="edge">
+<title>next&#45;&gt;follow</title>
+<path fill="none" stroke="#52738b" d="M217.51,-425.77C212.42,-419.86 207.74,-413.04 205,-405.77 203.06,-400.63 202.29,-394.9 202.19,-389.33"/>
+<polygon fill="#52738b" stroke="#52738b" points="205.7,-389.14 202.67,-378.99 198.71,-388.81 205.7,-389.14"/>
+<text text-anchor="middle" x="213.5" y="-397.77" font-family="Arial" font-size="10.00">Yes</text>
+</g>
+<!-- mod -->
+<g id="node9" class="node">
+<title>mod</title>
+<path fill="#eef5fa" stroke="#52738b" d="M448.5,-378.77C448.5,-378.77 303.5,-378.77 303.5,-378.77 297.5,-378.77 291.5,-372.77 291.5,-366.77 291.5,-366.77 291.5,-354.77 291.5,-354.77 291.5,-348.77 297.5,-342.77 303.5,-342.77 303.5,-342.77 448.5,-342.77 448.5,-342.77 454.5,-342.77 460.5,-348.77 460.5,-354.77 460.5,-354.77 460.5,-366.77 460.5,-366.77 460.5,-372.77 454.5,-378.77 448.5,-378.77"/>
+<text text-anchor="middle" x="376" y="-357.97" font-family="Arial" font-size="11.00">localIndex = count % Capacity</text>
+</g>
+<!-- next&#45;&gt;mod -->
+<g id="edge10" class="edge">
+<title>next&#45;&gt;mod</title>
+<path fill="none" stroke="#52738b" d="M271.63,-427.48C292.01,-414.65 318.85,-397.75 340.21,-384.3"/>
+<polygon fill="#52738b" stroke="#52738b" points="342.1,-387.25 348.69,-378.96 338.37,-381.33 342.1,-387.25"/>
+<text text-anchor="middle" x="326.5" y="-397.77" font-family="Arial" font-size="10.00">No</text>
+</g>
+<!-- follow&#45;&gt;next -->
+<g id="edge9" class="edge">
+<title>follow&#45;&gt;next</title>
+<path fill="none" stroke="#52738b" d="M216.14,-378.94C218.88,-383.95 221.72,-389.5 224,-394.77 226.55,-400.66 228.93,-407.07 231.07,-413.31"/>
+<polygon fill="#52738b" stroke="#52738b" points="227.76,-414.46 234.2,-422.87 234.41,-412.28 227.76,-414.46"/>
+</g>
+<!-- full -->
+<g id="node10" class="node">
+<title>full</title>
+<path fill="#eef5fa" stroke="#52738b" d="M364.73,-305.65C364.73,-305.65 283.27,-275.89 283.27,-275.89 277.64,-273.83 277.64,-269.71 283.27,-267.65 283.27,-267.65 364.73,-237.89 364.73,-237.89 370.36,-235.83 381.64,-235.83 387.27,-237.89 387.27,-237.89 468.73,-267.65 468.73,-267.65 474.36,-269.71 474.36,-273.83 468.73,-275.89 468.73,-275.89 387.27,-305.65 387.27,-305.65 381.64,-307.71 370.36,-307.71 364.73,-305.65"/>
+<text text-anchor="middle" x="376" y="-274.97" font-family="Arial" font-size="11.00">count &gt; 0 AND</text>
+<text text-anchor="middle" x="376" y="-262.97" font-family="Arial" font-size="11.00">localIndex == 0?</text>
+</g>
+<!-- mod&#45;&gt;full -->
+<g id="edge11" class="edge">
+<title>mod&#45;&gt;full</title>
+<path fill="none" stroke="#52738b" d="M376,-342.58C376,-336.04 376,-328.22 376,-320.22"/>
+<polygon fill="#52738b" stroke="#52738b" points="379.5,-320.07 376,-310.07 372.5,-320.07 379.5,-320.07"/>
+</g>
+<!-- new -->
+<g id="node11" class="node">
+<title>new</title>
+<path fill="#eef5fa" stroke="#52738b" d="M387.5,-190.77C387.5,-190.77 218.5,-190.77 218.5,-190.77 212.5,-190.77 206.5,-184.77 206.5,-178.77 206.5,-178.77 206.5,-152.77 206.5,-152.77 206.5,-146.77 212.5,-140.77 218.5,-140.77 218.5,-140.77 387.5,-140.77 387.5,-140.77 393.5,-140.77 399.5,-146.77 399.5,-152.77 399.5,-152.77 399.5,-178.77 399.5,-178.77 399.5,-184.77 393.5,-190.77 387.5,-190.77"/>
+<text text-anchor="middle" x="303" y="-174.97" font-family="Arial" font-size="11.00">Allocate new block; reset nextBlock</text>
+<text text-anchor="middle" x="303" y="-162.97" font-family="Arial" font-size="11.00">Reacquire old block by ID and link</text>
+<text text-anchor="middle" x="303" y="-150.97" font-family="Arial" font-size="11.00">blockID = new ID</text>
+</g>
+<!-- full&#45;&gt;new -->
+<g id="edge12" class="edge">
+<title>full&#45;&gt;new</title>
+<path fill="none" stroke="#52738b" d="M355.28,-241.25C346.15,-228.24 335.39,-212.91 326.01,-199.55"/>
+<polygon fill="#52738b" stroke="#52738b" points="328.69,-197.28 320.08,-191.1 322.96,-201.3 328.69,-197.28"/>
+<text text-anchor="middle" x="345.5" y="-209.77" font-family="Arial" font-size="10.00">Yes</text>
+</g>
+<!-- write -->
+<g id="node12" class="node">
+<title>write</title>
+<path fill="#eef5fa" stroke="#52738b" d="M434,-107.77C434,-107.77 318,-107.77 318,-107.77 312,-107.77 306,-101.77 306,-95.77 306,-95.77 306,-81.77 306,-81.77 306,-75.77 312,-69.77 318,-69.77 318,-69.77 434,-69.77 434,-69.77 440,-69.77 446,-75.77 446,-81.77 446,-81.77 446,-95.77 446,-95.77 446,-101.77 440,-107.77 434,-107.77"/>
+<text text-anchor="middle" x="376" y="-91.97" font-family="Arial" font-size="11.00">Write indices[localIndex]</text>
+<text text-anchor="middle" x="376" y="-79.97" font-family="Arial" font-size="11.00">Increment count</text>
+</g>
+<!-- full&#45;&gt;write -->
+<g id="edge13" class="edge">
+<title>full&#45;&gt;write</title>
+<path fill="none" stroke="#52738b" d="M394.46,-240.37C408.15,-213.91 422.73,-174.59 412,-140.77 409.27,-132.16 404.49,-123.74 399.3,-116.32"/>
+<polygon fill="#52738b" stroke="#52738b" points="401.92,-113.98 393.11,-108.09 396.33,-118.19 401.92,-113.98"/>
+<text text-anchor="middle" x="421.5" y="-163.27" font-family="Arial" font-size="10.00">No</text>
+</g>
+<!-- new&#45;&gt;write -->
+<g id="edge14" class="edge">
+<title>new&#45;&gt;write</title>
+<path fill="none" stroke="#52738b" d="M326.5,-140.63C334.41,-132.5 343.27,-123.4 351.27,-115.18"/>
+<polygon fill="#52738b" stroke="#52738b" points="353.87,-117.53 358.33,-107.92 348.85,-112.64 353.87,-117.53"/>
+</g>
+<!-- end -->
+<g id="node13" class="node">
+<title>end</title>
+<ellipse fill="#eef5fa" stroke="#52738b" cx="376" cy="-18.38" rx="41.02" ry="18.27"/>
+<text text-anchor="middle" x="376" y="-15.58" font-family="Arial" font-size="11.00">Return</text>
+</g>
+<!-- write&#45;&gt;end -->
+<g id="edge15" class="edge">
+<title>write&#45;&gt;end</title>
+<path fill="none" stroke="#52738b" d="M376,-69.44C376,-62.56 376,-54.57 376,-47.03"/>
+<polygon fill="#52738b" stroke="#52738b" points="379.5,-46.82 376,-36.82 372.5,-46.82 379.5,-46.82"/>
+</g>
+</g>
+</svg>
+<figcaption>Matches the proposed insert() implementation without lastBlock. Allocation exceptions propagate. A reused block’s nextBlock is reset before linking.</figcaption></figure><p>For count = 4, localIndex = 4 % 4 = 0. Because count is nonzero, the last block is full and another block is needed. For count = 5, localIndex = 1, so the existing final block is used.</p><h2 id="example">4. Worked example: insert actual geometry</h2><p>This standalone sample uses the two previously proposed headers. The geometry type is deliberately minimal; its storage indices are generated by the memory pool, not assumed to be original geometry IDs.</p><pre><code>#include &quot;MemoryPool.hpp&quot;
+#include &quot;ConnectivityPool.hpp&quot;
+#include &lt;cassert&gt;
+#include &lt;iostream&gt;
+
+using namespace geom;
+struct Edge { double x0, y0, x1, y1; };
+struct Cell { ConnectivityList geometry; };
+
+int main() {
+    MemoryPool&lt;Edge, 4&gt; geometryPool;
+    ConnectivityPool&lt;4&gt; connectivity;
+    Cell a, b;
+    geometryPool.reserve(2);
+    connectivity.reserve(3);
+
+    for (int k = 0; k &lt; 6; ++k) {
+        // Acquire storage for four actual edges at a time.
+        // Keep the block ID; reacquire the pointer after growth.
+        static PoolIndex blockID = INVALID_POOL_INDEX;
+        if (k % 4 == 0)
+            blockID = geometryPool.allocateBlock();
+        auto local = std::size_t(k % 4);
+        geometryPool.getBlock(blockID)[local] =
+            Edge{double(k), 0.0, double(k), 1.0};
+        auto index = geometryPool.globalIndex(blockID, local);
+        connectivity.insert(a.geometry, index);
+    }
+    // Cell B shares actual edge 2 with cell A.
+    connectivity.insert(b.geometry, 2);
+    assert(a.geometry.count == 6);
+    assert(connectivity.getEntityIndex(a.geometry, 4) == 4);
+    connectivity.forEach(a.geometry, [&amp;](PoolIndex index) {
+        const auto&amp; edge = geometryPool.getEntity(index);
+        std::cout &lt;&lt; index &lt;&lt; &quot;: &quot; &lt;&lt; edge.x0 &lt;&lt; &#x27;\n&#x27;;
+    });
+    connectivity.release(a.geometry);
+    assert(a.geometry.count == 0);
+    assert(connectivity.getEntityIndex(b.geometry, 0) == 2);
+}</code></pre><p>Expected output: indices 0 through 5, each followed by its x0 value (also 0 through 5). The final two slots of the second geometry allocation are unused; the geometry pool itself does not track individual slot occupancy.</p><h3>Trace the six insertions</h3><table><thead><tr><th>Inserted index</th><th>Count before</th><th>Local slot</th><th>Action</th><th>Count after</th></tr></thead><tbody><tr><td>0</td><td>0</td><td>0</td><td>Allocate first block 0</td><td>1</td></tr><tr><td>1</td><td>1</td><td>1</td><td>Use existing block</td><td>2</td></tr><tr><td>2</td><td>2</td><td>2</td><td>Use existing block</td><td>3</td></tr><tr><td>3</td><td>3</td><td>3</td><td>Use existing block</td><td>4</td></tr><tr><td>4</td><td>4</td><td>0</td><td>Allocate block 1; link 0 → 1</td><td>5</td></tr><tr><td>5</td><td>5</td><td>1</td><td>Use existing block</td><td>6</td></tr></tbody></table><p>Cell A: firstBlock = 0, count = 6.</p><div class="memory"><div class="block"><small>Block 0</small><div class="slots"><span>0</span><span>1</span><span>2</span><span>3</span></div><small>nextBlock = 1</small></div><div class="arrow">→</div><div class="block"><small>Block 1</small><div class="slots"><span>4</span><span>5</span><span>—</span><span>—</span></div><small>nextBlock = INVALID</small></div></div><p>Cell B: firstBlock = 2, count = 1.</p><div class="memory"><div class="block"><small>Block 2</small><div class="slots"><span>2</span><span>—</span><span>—</span><span>—</span></div><small>nextBlock = INVALID</small></div></div><p>Both cells reference the same actual edge at geometry storage index 2. Connectivity block IDs and geometry storage indices belong to different pools.</p><h2 id="read">5. Retrieval, release and reuse</h2><h3>Retrieve one item</h3><p>getEntityIndex(a.geometry, 4) computes blockOffset = 4 / 4 = 1 and localIndex = 4 % 4 = 0. Follow one nextBlock link, then read slot zero. The result is geometry index 4, not the Edge object itself.</p><h3>Traverse all items</h3><figure><svg width="382pt" height="443pt"
+ viewBox="0.00 0.00 381.80 442.57" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<g id="graph0" class="graph" transform="scale(1 1) rotate(0) translate(14.4 428.17)">
+<title>G</title>
+<!-- s -->
+<g id="node1" class="node">
+<title>s</title>
+<ellipse fill="#eef5fa" stroke="#52738b" cx="256" cy="-395.38" rx="82.05" ry="18.27"/>
+<text text-anchor="middle" x="256" y="-392.58" font-family="Arial" font-size="11.00">forEach(list, visitor)</text>
+</g>
+<!-- init -->
+<g id="node2" class="node">
+<title>init</title>
+<path fill="#eef5fa" stroke="#52738b" d="M302.5,-344C302.5,-344 209.5,-344 209.5,-344 203.5,-344 197.5,-338 197.5,-332 197.5,-332 197.5,-318 197.5,-318 197.5,-312 203.5,-306 209.5,-306 209.5,-306 302.5,-306 302.5,-306 308.5,-306 314.5,-312 314.5,-318 314.5,-318 314.5,-332 314.5,-332 314.5,-338 308.5,-344 302.5,-344"/>
+<text text-anchor="middle" x="256" y="-328.2" font-family="Arial" font-size="11.00">blockID = firstBlock</text>
+<text text-anchor="middle" x="256" y="-316.2" font-family="Arial" font-size="11.00">remaining = count</text>
+</g>
+<!-- s&#45;&gt;init -->
+<g id="edge1" class="edge">
+<title>s&#45;&gt;init</title>
+<path fill="none" stroke="#52738b" d="M256,-376.77C256,-370 256,-362.07 256,-354.52"/>
+<polygon fill="#52738b" stroke="#52738b" points="259.5,-354.27 256,-344.27 252.5,-354.27 259.5,-354.27"/>
+</g>
+<!-- check -->
+<g id="node3" class="node">
+<title>check</title>
+<path fill="#eef5fa" stroke="#52738b" d="M244.41,-269.89C244.41,-269.89 170.59,-250.11 170.59,-250.11 164.8,-248.55 164.8,-245.45 170.59,-243.89 170.59,-243.89 244.41,-224.11 244.41,-224.11 250.2,-222.55 261.8,-222.55 267.59,-224.11 267.59,-224.11 341.41,-243.89 341.41,-243.89 347.2,-245.45 347.2,-248.55 341.41,-250.11 341.41,-250.11 267.59,-269.89 267.59,-269.89 261.8,-271.45 250.2,-271.45 244.41,-269.89"/>
+<text text-anchor="middle" x="256" y="-244.2" font-family="Arial" font-size="11.00">remaining &gt; 0?</text>
+</g>
+<!-- init&#45;&gt;check -->
+<g id="edge2" class="edge">
+<title>init&#45;&gt;check</title>
+<path fill="none" stroke="#52738b" d="M256,-305.99C256,-299.15 256,-291.11 256,-283.23"/>
+<polygon fill="#52738b" stroke="#52738b" points="259.5,-283.07 256,-273.07 252.5,-283.07 259.5,-283.07"/>
+</g>
+<!-- read -->
+<g id="node4" class="node">
+<title>read</title>
+<path fill="#eef5fa" stroke="#52738b" d="M178,-178C178,-178 12,-178 12,-178 6,-178 0,-172 0,-166 0,-166 0,-152 0,-152 0,-146 6,-140 12,-140 12,-140 178,-140 178,-140 184,-140 190,-146 190,-152 190,-152 190,-166 190,-166 190,-172 184,-178 178,-178"/>
+<text text-anchor="middle" x="95" y="-162.2" font-family="Arial" font-size="11.00">Get block by ID</text>
+<text text-anchor="middle" x="95" y="-150.2" font-family="Arial" font-size="11.00">nItems = min(remaining, Capacity)</text>
+</g>
+<!-- check&#45;&gt;read -->
+<g id="edge4" class="edge">
+<title>check&#45;&gt;read</title>
+<path fill="none" stroke="#52738b" d="M224.58,-229.21C199.83,-216 165.07,-197.43 137.79,-182.86"/>
+<polygon fill="#52738b" stroke="#52738b" points="139.32,-179.7 128.85,-178.08 136.02,-185.88 139.32,-179.7"/>
+<text text-anchor="middle" x="184.5" y="-197" font-family="Arial" font-size="10.00">Yes</text>
+</g>
+<!-- end -->
+<g id="node7" class="node">
+<title>end</title>
+<ellipse fill="#eef5fa" stroke="#52738b" cx="256" cy="-159" rx="41.02" ry="18.27"/>
+<text text-anchor="middle" x="256" y="-156.2" font-family="Arial" font-size="11.00">Return</text>
+</g>
+<!-- check&#45;&gt;end -->
+<g id="edge3" class="edge">
+<title>check&#45;&gt;end</title>
+<path fill="none" stroke="#52738b" d="M256,-220.66C256,-210.26 256,-198.18 256,-187.56"/>
+<polygon fill="#52738b" stroke="#52738b" points="259.5,-187.53 256,-177.53 252.5,-187.53 259.5,-187.53"/>
+<text text-anchor="middle" x="262.5" y="-197" font-family="Arial" font-size="10.00">No</text>
+</g>
+<!-- visit -->
+<g id="node5" class="node">
+<title>visit</title>
+<path fill="#eef5fa" stroke="#52738b" d="M258.5,-107C258.5,-107 87.5,-107 87.5,-107 81.5,-107 75.5,-101 75.5,-95 75.5,-95 75.5,-83 75.5,-83 75.5,-77 81.5,-71 87.5,-71 87.5,-71 258.5,-71 258.5,-71 264.5,-71 270.5,-77 270.5,-83 270.5,-83 270.5,-95 270.5,-95 270.5,-101 264.5,-107 258.5,-107"/>
+<text text-anchor="middle" x="173" y="-86.2" font-family="Arial" font-size="11.00">Call visitor for indices 0 to nItems−1</text>
+</g>
+<!-- read&#45;&gt;visit -->
+<g id="edge5" class="edge">
+<title>read&#45;&gt;visit</title>
+<path fill="none" stroke="#52738b" d="M115.9,-139.78C125.09,-131.77 136,-122.26 145.81,-113.71"/>
+<polygon fill="#52738b" stroke="#52738b" points="148.14,-116.31 153.38,-107.1 143.54,-111.04 148.14,-116.31"/>
+</g>
+<!-- advance -->
+<g id="node6" class="node">
+<title>advance</title>
+<path fill="#eef5fa" stroke="#52738b" d="M302.5,-38C302.5,-38 205.5,-38 205.5,-38 199.5,-38 193.5,-32 193.5,-26 193.5,-26 193.5,-12 193.5,-12 193.5,-6 199.5,0 205.5,0 205.5,0 302.5,0 302.5,0 308.5,0 314.5,-6 314.5,-12 314.5,-12 314.5,-26 314.5,-26 314.5,-32 308.5,-38 302.5,-38"/>
+<text text-anchor="middle" x="254" y="-22.2" font-family="Arial" font-size="11.00">remaining &#45;= nItems</text>
+<text text-anchor="middle" x="254" y="-10.2" font-family="Arial" font-size="11.00">blockID = nextBlock</text>
+</g>
+<!-- visit&#45;&gt;advance -->
+<g id="edge6" class="edge">
+<title>visit&#45;&gt;advance</title>
+<path fill="none" stroke="#52738b" d="M193.44,-70.84C202.93,-62.88 214.38,-53.26 224.76,-44.55"/>
+<polygon fill="#52738b" stroke="#52738b" points="227.02,-47.22 232.43,-38.11 222.52,-41.85 227.02,-47.22"/>
+</g>
+<!-- advance&#45;&gt;check -->
+<g id="edge7" class="edge">
+<title>advance&#45;&gt;check</title>
+<path fill="none" stroke="#52738b" d="M268.98,-38.47C290.99,-67.94 327.63,-127.44 310,-178 304.72,-193.15 294.49,-207.46 284.35,-219"/>
+<polygon fill="#52738b" stroke="#52738b" points="281.61,-216.81 277.4,-226.53 286.75,-221.56 281.61,-216.81"/>
+</g>
+</g>
+</svg>
+</figure><p>For six entries, the visitor receives four indices in the first iteration and two in the second. It never reads the unused slots. The visitor must not mutate the connectivity pool during traversal.</p><h3>Release a list</h3><figure><svg width="354pt" height="453pt"
+ viewBox="0.00 0.00 354.30 452.57" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<g id="graph0" class="graph" transform="scale(1 1) rotate(0) translate(14.4 438.17)">
+<title>G</title>
+<!-- s -->
+<g id="node1" class="node">
+<title>s</title>
+<ellipse fill="#eef5fa" stroke="#52738b" cx="200.5" cy="-405.38" rx="56.64" ry="18.27"/>
+<text text-anchor="middle" x="200.5" y="-402.58" font-family="Arial" font-size="11.00">release(list)</text>
+</g>
+<!-- init -->
+<g id="node2" class="node">
+<title>init</title>
+<path fill="#eef5fa" stroke="#52738b" d="M247,-354C247,-354 154,-354 154,-354 148,-354 142,-348 142,-342 142,-342 142,-330 142,-330 142,-324 148,-318 154,-318 154,-318 247,-318 247,-318 253,-318 259,-324 259,-330 259,-330 259,-342 259,-342 259,-348 253,-354 247,-354"/>
+<text text-anchor="middle" x="200.5" y="-333.2" font-family="Arial" font-size="11.00">blockID = firstBlock</text>
+</g>
+<!-- s&#45;&gt;init -->
+<g id="edge1" class="edge">
+<title>s&#45;&gt;init</title>
+<path fill="none" stroke="#52738b" d="M200.5,-386.68C200.5,-379.9 200.5,-371.98 200.5,-364.5"/>
+<polygon fill="#52738b" stroke="#52738b" points="204,-364.35 200.5,-354.35 197,-364.35 204,-364.35"/>
+</g>
+<!-- c -->
+<g id="node3" class="node">
+<title>c</title>
+<path fill="#eef5fa" stroke="#52738b" d="M188.75,-282.56C188.75,-282.56 87.25,-261.44 87.25,-261.44 81.37,-260.22 81.37,-257.78 87.25,-256.56 87.25,-256.56 188.75,-235.44 188.75,-235.44 194.63,-234.22 206.37,-234.22 212.25,-235.44 212.25,-235.44 313.75,-256.56 313.75,-256.56 319.63,-257.78 319.63,-260.22 313.75,-261.44 313.75,-261.44 212.25,-282.56 212.25,-282.56 206.37,-283.78 194.63,-283.78 188.75,-282.56"/>
+<text text-anchor="middle" x="200.5" y="-256.2" font-family="Arial" font-size="11.00">blockID != INVALID?</text>
+</g>
+<!-- init&#45;&gt;c -->
+<g id="edge2" class="edge">
+<title>init&#45;&gt;c</title>
+<path fill="none" stroke="#52738b" d="M200.5,-317.98C200.5,-311.25 200.5,-303.25 200.5,-295.37"/>
+<polygon fill="#52738b" stroke="#52738b" points="204,-295.21 200.5,-285.21 197,-295.21 204,-295.21"/>
+</g>
+<!-- save -->
+<g id="node4" class="node">
+<title>save</title>
+<path fill="#eef5fa" stroke="#52738b" d="M101,-189C101,-189 12,-189 12,-189 6,-189 0,-183 0,-177 0,-177 0,-165 0,-165 0,-159 6,-153 12,-153 12,-153 101,-153 101,-153 107,-153 113,-159 113,-165 113,-165 113,-177 113,-177 113,-183 107,-189 101,-189"/>
+<text text-anchor="middle" x="56.5" y="-168.2" font-family="Arial" font-size="11.00">Save nextBlock ID</text>
+</g>
+<!-- c&#45;&gt;save -->
+<g id="edge3" class="edge">
+<title>c&#45;&gt;save</title>
+<path fill="none" stroke="#52738b" d="M169.25,-239.34C147.1,-226.11 117.28,-208.3 93.87,-194.32"/>
+<polygon fill="#52738b" stroke="#52738b" points="95.62,-191.29 85.24,-189.16 92.03,-197.3 95.62,-191.29"/>
+<text text-anchor="middle" x="137" y="-209" font-family="Arial" font-size="10.00">Yes</text>
+</g>
+<!-- reset -->
+<g id="node7" class="node">
+<title>reset</title>
+<path fill="#eef5fa" stroke="#52738b" d="M250.5,-190C250.5,-190 150.5,-190 150.5,-190 144.5,-190 138.5,-184 138.5,-178 138.5,-178 138.5,-164 138.5,-164 138.5,-158 144.5,-152 150.5,-152 150.5,-152 250.5,-152 250.5,-152 256.5,-152 262.5,-158 262.5,-164 262.5,-164 262.5,-178 262.5,-178 262.5,-184 256.5,-190 250.5,-190"/>
+<text text-anchor="middle" x="200.5" y="-174.2" font-family="Arial" font-size="11.00">firstBlock = INVALID</text>
+<text text-anchor="middle" x="200.5" y="-162.2" font-family="Arial" font-size="11.00">count = 0</text>
+</g>
+<!-- c&#45;&gt;reset -->
+<g id="edge7" class="edge">
+<title>c&#45;&gt;reset</title>
+<path fill="none" stroke="#52738b" d="M200.5,-232.66C200.5,-222.51 200.5,-210.77 200.5,-200.34"/>
+<polygon fill="#52738b" stroke="#52738b" points="204,-200.07 200.5,-190.07 197,-200.07 204,-200.07"/>
+<text text-anchor="middle" x="207" y="-209" font-family="Arial" font-size="10.00">No</text>
+</g>
+<!-- free -->
+<g id="node5" class="node">
+<title>free</title>
+<path fill="#eef5fa" stroke="#52738b" d="M119,-119C119,-119 14,-119 14,-119 8,-119 2,-113 2,-107 2,-107 2,-81 2,-81 2,-75 8,-69 14,-69 14,-69 119,-69 119,-69 125,-69 131,-75 131,-81 131,-81 131,-107 131,-107 131,-113 125,-119 119,-119"/>
+<text text-anchor="middle" x="66.5" y="-103.2" font-family="Arial" font-size="11.00">Release current block</text>
+<text text-anchor="middle" x="66.5" y="-91.2" font-family="Arial" font-size="11.00">Push ID to free list</text>
+<text text-anchor="middle" x="66.5" y="-79.2" font-family="Arial" font-size="11.00">Mark unallocated</text>
+</g>
+<!-- save&#45;&gt;free -->
+<g id="edge4" class="edge">
+<title>save&#45;&gt;free</title>
+<path fill="none" stroke="#52738b" d="M58.77,-152.98C59.72,-145.85 60.86,-137.3 61.97,-128.98"/>
+<polygon fill="#52738b" stroke="#52738b" points="65.44,-129.43 63.29,-119.06 58.5,-128.51 65.44,-129.43"/>
+</g>
+<!-- advance -->
+<g id="node6" class="node">
+<title>advance</title>
+<path fill="#eef5fa" stroke="#52738b" d="M241,-36C241,-36 126,-36 126,-36 120,-36 114,-30 114,-24 114,-24 114,-12 114,-12 114,-6 120,0 126,0 126,0 241,0 241,0 247,0 253,-6 253,-12 253,-12 253,-24 253,-24 253,-30 247,-36 241,-36"/>
+<text text-anchor="middle" x="183.5" y="-15.2" font-family="Arial" font-size="11.00">blockID = saved next ID</text>
+</g>
+<!-- free&#45;&gt;advance -->
+<g id="edge5" class="edge">
+<title>free&#45;&gt;advance</title>
+<path fill="none" stroke="#52738b" d="M104.49,-68.97C118.39,-60.18 134.06,-50.27 147.76,-41.6"/>
+<polygon fill="#52738b" stroke="#52738b" points="149.86,-44.42 156.44,-36.11 146.12,-38.5 149.86,-44.42"/>
+</g>
+<!-- advance&#45;&gt;c -->
+<g id="edge6" class="edge">
+<title>advance&#45;&gt;c</title>
+<path fill="none" stroke="#52738b" d="M217.63,-36.13C230.93,-44.39 245.19,-55.46 254.5,-69 276.06,-100.35 270.8,-114.24 275.5,-152 277.59,-168.76 282.34,-174.56 275.5,-190 267.94,-207.06 253.75,-221.66 239.73,-232.92"/>
+<polygon fill="#52738b" stroke="#52738b" points="237.39,-230.3 231.55,-239.15 241.63,-235.87 237.39,-230.3"/>
+</g>
+<!-- end -->
+<g id="node8" class="node">
+<title>end</title>
+<ellipse fill="#eef5fa" stroke="#52738b" cx="200.5" cy="-94" rx="41.02" ry="18.27"/>
+<text text-anchor="middle" x="200.5" y="-91.2" font-family="Arial" font-size="11.00">Return</text>
+</g>
+<!-- reset&#45;&gt;end -->
+<g id="edge8" class="edge">
+<title>reset&#45;&gt;end</title>
+<path fill="none" stroke="#52738b" d="M200.5,-151.84C200.5,-143.06 200.5,-132.32 200.5,-122.55"/>
+<polygon fill="#52738b" stroke="#52738b" points="204,-122.47 200.5,-112.47 197,-122.47 204,-122.47"/>
+</g>
+</g>
+</svg>
+</figure><p>Releasing A makes connectivity blocks 0 and 1 available. B still owns block 2. The actual geometry pool is unaffected. If A later receives five references, the LIFO free list returns block 1 first, then block 0:</p><div class="memory"><div class="block"><small>Block 1</small><div class="slots"><span>0</span><span>1</span><span>2</span><span>3</span></div><small>nextBlock = 0</small></div><div class="arrow">→</div><div class="block"><small>Block 0</small><div class="slots"><span>4</span><span>—</span><span>—</span><span>—</span></div><small>nextBlock = INVALID</small></div></div><p>The next insertion after eight references requires another block. If no free block remains, the vector grows. The original blocks never change size.</p><h2 id="integration">6. Integration into EvolBeing</h2><p>Store compact geometry edges once, retain a mapping from original edge IDs to geometry storage indices, and use DDA to visit intersected Cartesian cells. Map each retained Cartesian cell to its computational cell index before inserting the geometry reference.</p><pre><code>// Conceptual integration — adapt names to actual project APIs.
+// For each compact geometry edge:
+// TraverseDDA(..., [&amp;](int i, int j, double, double) {
+//     auto cellIndex = cartesianToComputeIndex(i, j);
+//     if (cellIndex != INVALID_POOL_INDEX)
+//         connectivity.insert(cellPool.getEntity(cellIndex).geometry,
+//                             geometryIndex);
+//     return true;
+// }, ...);</code></pre><p>For GPU transfer, copy the actual geometry array, cell array and connectivity block array separately. Their integer indices survive relocation. With MemoryPool&lt;Block,1&gt;, the connectivity block ID is directly the array index. The host vector allocator and current member functions do not execute on CUDA devices; device traversal and allocation require separate implementations.</p><h3>Design limits and validation checklist</h3><ul><li>No lastBlock: appending traverses the chain; reading all items is linear in item count.</li><li>Duplicates are allowed; individual deletion is not implemented. Blocks must remain densely filled.</li><li>Do not copy a live ConnectivityList as a second independent owner; releasing either copy would invalidate the other.</li><li>clear() invalidates all lists. Reset them too. No concurrent allocation or stale-ID protection.</li><li>Release can partially complete if free-list growth throws; robust exception handling is a future improvement.</li><li>Test empty lists, 4/5/8/9 entries, shared geometry, release/reuse and vector growth. This guide describes the proposed headers; it is not a verified build of your current repository.</li></ul><footer>Self-contained HTML · C++20 · CPU-first design</footer></main></body></html>

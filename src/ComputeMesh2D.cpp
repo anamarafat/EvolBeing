@@ -40,6 +40,7 @@ namespace geom
         }
 
         classifyCells(geometry, grid, finalizedGeometry, targetCellSize_);
+        compactComputeCells();
 
         return true;
     }
@@ -164,18 +165,13 @@ namespace geom
 
     void ComputeMesh2D::cartesianToComputeCellFlags(const CartesianGrid& grid)
     {
-        for (std::size_t j = 0; j < grid.ny(); ++j)
+        for (std::uint32_t j = 0; j < grid.ny(); ++j)
         {
-            for (std::size_t i = 0; i < grid.nx(); ++i)
+            for (std::uint32_t i = 0; i < grid.nx(); ++i)
             {
-                const std::size_t cartesianID =
-                    j * grid.nx() + i;
-
-                const PoolIndex computeID =
-                    cartesianToCompute_[cartesianID];
-
-                cellThread_.pool.getEntity(computeID).flag =
-                    grid.cellAt(i, j)->flag;
+                const std::size_t cartesianID = static_cast<std::size_t>(j) * grid.nx() + i;
+                const PoolIndex computeID = cartesianToCompute_[cartesianID];
+                cellThread_.pool.getEntity(computeID).flag =  grid.cellAt(i, j)->flag;
             }
         }
     }
@@ -234,7 +230,7 @@ namespace geom
                           polyLineMeshed, DDATraversalMode::Conservative);
 
         /* Flood fill cells */
-        classifyComputeCells(finalizedGeometry, grid, gridDescriptor);
+        classifyComputeCells(grid, gridDescriptor);
             
         /* Classify Remaining Polyline Cells */
         classifyPolyLineCells(geometry, edgeVisitor, gridDescriptor,
@@ -243,9 +239,33 @@ namespace geom
         cartesianToComputeCellFlags(grid);
     }
 
+    void ComputeMesh2D::compactComputeCells()
+    {
+        // Remove dead cells
+        cellThread_.nCells = 
+                    cellThread_.pool.compact(   cellThread_.nCells,
+                                                [](const ComputeCell2D& cell)
+                                                {
+                                                    return cell.flag != FLAG_DEAD;
+                                                }
+                                            );
+
+        // Invalidate all existing mappings
+        std::fill(cartesianToCompute_.begin(),cartesianToCompute_.end(),
+                  INVALID_POOL_INDEX);
+
+        // Rebuild mappings using new pool indices
+        for (std::size_t k = 0; k < cellThread_.nCells; ++k)
+        {
+            const PoolIndex computeID = static_cast<PoolIndex>(k);
+            const ComputeCell2D& cell = cellThread_.pool.getEntity(computeID);
+
+            cartesianToCompute_[cell.cartesianID] = computeID;
+        }
+    }
+
     /* function classifies interior cells using seed, looped geom cells and BFS flood fill*/
-    void ComputeMesh2D::classifyComputeCells(const FinalizedGeometry2D& finalizedGeometry,
-                                             CartesianGrid& grid, 
+    void ComputeMesh2D::classifyComputeCells(CartesianGrid& grid,
                                              const GridDescriptor2D& gridDescriptor)
     {
         std::queue<CellIndex2D> cellQueue;

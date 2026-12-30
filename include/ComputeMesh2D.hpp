@@ -95,10 +95,10 @@ namespace geom
             void classifyPolyLineCells(const Geometry2D& geometry, const edgeVisitorFactory& edgeVisitor, 
                                        const GridDescriptor2D &gridDescriptor,
                                        loopPolyLineSet &polyLineMeshed, DDATraversalMode mode);
-            void classifyComputeCells(const FinalizedGeometry2D& finalizedGeometry,
-                                      CartesianGrid& grid, const GridDescriptor2D& gridDescriptor);
+            void classifyComputeCells(CartesianGrid& grid, const GridDescriptor2D& gridDescriptor);
             void cartesianToComputeCellFlags(const CartesianGrid& grid);
-            
+            void compactComputeCells();
+
             double targetCellSize_ = 1.0;
             std::vector<RegionSeed> regionSeeds_;
             std::uint32_t nextRegionId_ = 1;

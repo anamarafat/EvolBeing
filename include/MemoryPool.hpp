@@ -166,6 +166,41 @@ public:
         allocated_.clear();
     }
 
+    template<typename Predicate>
+    std::size_t compact(std::size_t nEntities, Predicate keep)
+    {
+        if (nEntities > data_.size())
+            throw std::out_of_range("Invalid entity count");
+
+        if (!freeBlocks_.empty())
+            throw std::logic_error(
+                "Compaction requires a densely allocated pool");
+
+        std::size_t writeIndex = 0;
+
+        for (std::size_t readIndex = 0;
+            readIndex < nEntities;
+            ++readIndex)
+        {
+            if (!keep(data_[readIndex]))
+                continue;
+
+            if (writeIndex != readIndex)
+                data_[writeIndex] = data_[readIndex];
+
+            ++writeIndex;
+        }
+
+        const std::size_t nBlocks =
+            (writeIndex + BlockCapacity - 1) / BlockCapacity;
+
+        data_.resize(nBlocks * BlockCapacity);
+
+        allocated_.resize(nBlocks);
+
+        return writeIndex;
+    }
+
 private:
 
     static constexpr std::size_t maxBlocks() noexcept

@@ -2,6 +2,7 @@
 #include "Geometry2D.hpp"
 #include "CartesianGrid.hpp"
 #include "ComputeEntities2D.hpp"
+#include "ComputeMeshValidation.hpp"
 
 #include <functional>
 #include <unordered_set>
@@ -66,6 +67,10 @@ namespace geom
 
             // Clear compute mesh data
             void clear() noexcept;
+
+            // Read-only validation of the generated, compacted mesh.
+            ComputeMeshValidationReport validateComputeMesh(
+                const CartesianGrid& grid, const Geometry2D& geometry) const;
 
             /* Debugging and logging */
             void setLogger(std::function<void(const std::string&)> logger);

@@ -717,7 +717,58 @@ void Gui2DWindow::validateComputeMeshFromMenu()
     outputText_->append(QString("Pool unit tests: %1 passed, %2 failed.")
         .arg(static_cast<qulonglong>(results.size() - failures))
         .arg(static_cast<qulonglong>(failures)));
-    outputText_->append("Generated mesh data has not been checked.");
+    outputText_->append("Checking generated computational mesh...");
+    try
+    {
+        const auto report = computeMesh_.validateComputeMesh(grid_, geometry_);
+        const auto& summary = report.summary;
+
+        const auto printCount = [this](const QString& label, std::size_t count)
+        {
+            outputText_->append(QString("%1: %2").arg(label)
+                .arg(static_cast<qulonglong>(count)));
+        };
+
+        outputText_->append("-------- COMPUTE MESH SUMMARY --------");
+        printCount("nCells (Cartesian)", summary.nCartesianCells);
+        printCount("nCells (Compute)", summary.nComputeCells);
+        printCount("nComputeGeoms", summary.nComputeGeoms);
+        printCount("Compute cell storage (bytes)", summary.cellStorageBytes);
+        printCount("Compute geometry storage (bytes)", summary.geomStorageBytes);
+        printCount("Geometry connectivity storage (bytes)", summary.connectivityStorageBytes);
+        if (summary.complete)
+        {
+            printCount("nDeadCells (Cartesian)", summary.nCartesianDeadCells);
+            printCount("nActiveCells (Compute)", summary.nComputeActiveCells);
+            printCount("nComputeCells flagged Geometry", summary.nComputeGeometryCells);
+            printCount("nComputeCells with geometry connectivity", summary.nComputeCellsWithGeoms);
+            printCount("nReferencedComputeGeoms", summary.nReferencedGeoms);
+            printCount("nCellToGeom references", summary.nGeometryReferences);
+        }
+        else
+            outputText_->append("Incomplete summary: invalid grid or pool storage.");
+
+        outputText_->append("-------- GENERATED MESH CHECKS --------");
+        for (const auto& check : report.checks)
+        {
+            const QString name = QString::fromStdString(check.name).toHtmlEscaped();
+            if (check.failures == 0)
+                outputText_->append("[PASS] " + name);
+            else
+                outputText_->append(QString("[FAIL] %1 (%2 issues; first: %3)")
+                    .arg(name).arg(static_cast<qulonglong>(check.failures))
+                    .arg(QString::fromStdString(check.firstError).toHtmlEscaped()));
+        }
+
+        outputText_->append(report.passed() && failures == 0
+            ? "Compute Mesh Validation: PASSED"
+            : "Compute Mesh Validation: FAILED");
+    }
+    catch (const std::exception& error)
+    {
+        outputText_->append("Compute Mesh Validation: FAILED: " +
+                            QString::fromUtf8(error.what()).toHtmlEscaped());
+    }
 }
 
 void Gui2DWindow::updateGenerateMeshAction()

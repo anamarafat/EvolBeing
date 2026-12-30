@@ -21,6 +21,7 @@ add_library(GeomCore STATIC
     src/ComputeMesh2D.cpp
     src/SpatialAlgorithms2D.cpp
     src/PoolValidation.cpp
+    src/ComputeMeshValidation.cpp
 )
 target_include_directories(GeomCore PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_compile_features(GeomCore PUBLIC cxx_std_20)
@@ -85,4 +86,10 @@ if(BUILD_TESTING)
     add_executable(PoolValidationTests tests/PoolValidationTests.cpp)
     target_link_libraries(PoolValidationTests PRIVATE GeomCore)
     add_test(NAME PoolValidationTests COMMAND PoolValidationTests)
+endif()
+
+if(BUILD_TESTING)
+    add_executable(ComputeMeshValidationTests tests/ComputeMeshValidationTests.cpp)
+    target_link_libraries(ComputeMeshValidationTests PRIVATE GeomCore)
+    add_test(NAME ComputeMeshValidationTests COMMAND ComputeMeshValidationTests)
 endif()

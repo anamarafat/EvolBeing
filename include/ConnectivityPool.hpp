@@ -169,6 +169,12 @@ namespace geom
         }
 
 
+        // Checked, read-only access for validating connectivity chains.
+        const Block* getBlock(PoolIndex blockID) const
+        {
+            return pool_.getBlock(blockID);
+        }
+
         // Access contiguous storage for GPU transfer
         const Block* data() const noexcept
         {

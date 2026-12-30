@@ -34,6 +34,7 @@ C:/Dev/EvolBeing/EvolBeing_Gen_alpha/build-qt/CMakeFiles/Geometry2DPointerTests.
 C:/Dev/EvolBeing/EvolBeing_Gen_alpha/build-qt/CMakeFiles/Geometry2DMergeTests.dir
 C:/Dev/EvolBeing/EvolBeing_Gen_alpha/build-qt/CMakeFiles/CartesianGridOriginTests.dir
 C:/Dev/EvolBeing/EvolBeing_Gen_alpha/build-qt/CMakeFiles/PoolValidationTests.dir
+C:/Dev/EvolBeing/EvolBeing_Gen_alpha/build-qt/CMakeFiles/ComputeMeshValidationTests.dir
 C:/Dev/EvolBeing/EvolBeing_Gen_alpha/build-qt/CMakeFiles/test.dir
 C:/Dev/EvolBeing/EvolBeing_Gen_alpha/build-qt/CMakeFiles/edit_cache.dir
 C:/Dev/EvolBeing/EvolBeing_Gen_alpha/build-qt/CMakeFiles/rebuild_cache.dir

@@ -154,6 +154,45 @@ namespace geom
                     "Pool could not restart after clear");
         }
 
+        void testMemoryCompaction()
+        {
+            using Pool = MemoryPool<int, 4>;
+            Pool pool;
+            for (std::size_t b = 0; b < 3; ++b)
+                pool.allocateBlock();
+
+            // 10 actual entities, two padded slots. Keep the even IDs.
+            for (PoolIndex k = 0; k < 12; ++k)
+                pool.getEntity(k) = static_cast<int>(k);
+            const auto keep = [](int value) { return value % 2 == 0; };
+            const std::size_t count = pool.compact(10, keep);
+            require(count == 5, "Incorrect retained entity count");
+            require(pool.blockCount() == 2 && pool.activeBlockCount() == 2 &&
+                    pool.storageSize() == 8, "Incorrect block metadata after compaction");
+
+            for (PoolIndex k = 0; k < 5; ++k)
+                require(pool.getEntity(k) == static_cast<int>(2 * k),
+                        "Compaction did not preserve retained order or values");
+
+            requireThrows<std::out_of_range>([&] { pool.getBlock(2); },
+                                             "Truncated block is still accessible");
+            require(pool.allocateBlock() == 2 && pool.activeBlockCount() == 3,
+                    "Pool could not grow after compaction");
+
+            pool.releaseBlock(2);
+            requireThrows<std::logic_error>([&] { pool.compact(count, keep); },
+                                             "Compaction accepted a pool with released blocks");
+            require(pool.allocateBlock() == 2, "Released block was not reusable");
+            requireThrows<std::out_of_range>([&] { pool.compact(13, keep); },
+                                             "Compaction accepted an invalid logical count");
+
+            require(pool.compact(count, [](int) { return false; }) == 0 &&
+                    pool.blockCount() == 0 && pool.activeBlockCount() == 0 &&
+                    pool.storageSize() == 0, "Compaction did not remove all entities");
+            require(pool.compact(0, keep) == 0, "Empty compaction failed");
+            require(pool.allocateBlock() == 0, "Pool could not restart after compaction");
+        }
+
         template<std::size_t Capacity, std::size_t N>
         void checkConnectivity(const ConnectivityPool<Capacity>& pool,
                                const ConnectivityList& list,
@@ -328,6 +367,7 @@ namespace geom
         run("MemoryPool: growth and index stability", testMemoryGrowth);
         run("MemoryPool: release and reuse", testMemoryReleaseAndReuse);
         run("MemoryPool: bounds and clear", testMemoryBoundsAndClear);
+        run("MemoryPool: stable compaction, metadata and reuse", testMemoryCompaction);
         run("ConnectivityPool: empty list and bounds", testConnectivityEmptyAndBounds);
         run("ConnectivityPool: chained blocks and traversal", testConnectivityChains);
         run("ConnectivityPool: release, reuse and clear", testConnectivityReleaseAndReuse);

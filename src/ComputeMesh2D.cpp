@@ -207,8 +207,27 @@ namespace geom
             ComputeCell2D& computeCell =
                 cellThread_.pool.getEntity(computeID);
 
+
+            /*    
             geometryConnectivityPool_.insert(
                 computeCell.geometry, geomIndex);
+            */
+
+            bool alreadyRegistered = false;
+
+            geometryConnectivityPool_.forEach(
+                computeCell.geometry,
+                [&](PoolIndex index)
+                {
+                    if (index == geomIndex)
+                        alreadyRegistered = true;
+                });
+
+            if (!alreadyRegistered)
+            {
+                geometryConnectivityPool_.insert(
+                    computeCell.geometry, geomIndex);
+            }
 
             return true; // Continue traversal
 

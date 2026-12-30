@@ -20,6 +20,7 @@ add_library(GeomCore STATIC
     src/Geometry2D.cpp
     src/ComputeMesh2D.cpp
     src/SpatialAlgorithms2D.cpp
+    src/PoolValidation.cpp
 )
 target_include_directories(GeomCore PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_compile_features(GeomCore PUBLIC cxx_std_20)
@@ -78,4 +79,10 @@ if(BUILD_TESTING)
     add_executable(CartesianGridOriginTests tests/CartesianGridOriginTests.cpp)
     target_link_libraries(CartesianGridOriginTests PRIVATE GeomCore)
     add_test(NAME CartesianGridOriginTests COMMAND CartesianGridOriginTests)
+endif()
+
+if(BUILD_TESTING)
+    add_executable(PoolValidationTests tests/PoolValidationTests.cpp)
+    target_link_libraries(PoolValidationTests PRIVATE GeomCore)
+    add_test(NAME PoolValidationTests COMMAND PoolValidationTests)
 endif()

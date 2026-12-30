@@ -32,9 +32,152 @@ namespace geom
         if (!generateCartesianComuteMesh(grid, loop, targetCellSize_))
             return false;
 
+        if (!initializeComputeCells(grid) || 
+            !initializeComputeGeometry(geometry))
+        {
+            clear();
+            return false;
+        }
+
         classifyCells(geometry, grid, finalizedGeometry, targetCellSize_);
 
         return true;
+    }
+
+    bool ComputeMesh2D::initializeComputeCells(const CartesianGrid& grid)
+    {
+        const std::size_t nCells =
+            static_cast<std::size_t>(grid.nx()) * grid.ny();
+
+        if (nCells == 0)
+            return false;
+
+        /* blockCapacity represents the number of cells each block can hold */
+        /* Set already at compile time in the memory pool */
+        const std::size_t blockCapacity =
+            cellThread_.pool.blockCapacity();
+
+        const std::size_t nBlocks =
+            (nCells + blockCapacity - 1) / blockCapacity;
+
+        cellThread_.pool.reserve(nBlocks);
+        cartesianToCompute_.resize(nCells);
+
+        std::size_t cellID = 0;
+
+        for (std::size_t b = 0; b < nBlocks; ++b)
+        {
+            const PoolIndex blockID =
+                cellThread_.pool.allocateBlock();
+
+            ComputeCell2D* block =
+                cellThread_.pool.getBlock(blockID);
+
+            for (std::size_t k = 0; k < blockCapacity && cellID < nCells;
+                ++k, ++cellID)
+            {
+                block[k] = ComputeCell2D{};
+
+                block[k].cartesianID =
+                    static_cast<PoolIndex>(cellID);
+
+                cartesianToCompute_[cellID] =
+                    cellThread_.pool.globalIndex(blockID, k);
+            }
+        }
+
+        cellThread_.nCells = nCells;
+
+        return true;
+    }
+
+    bool ComputeMesh2D::initializeComputeGeometry(const Geometry2D& geometry)
+    {
+        std::size_t nGeoms = 0;
+
+        // Count valid geometry edges
+        for (const auto& edge : geometry.edges())
+        {
+            if (edge.deleted || !edge.vertex0 || !edge.vertex1)
+                continue;
+
+            ++nGeoms;
+        }
+
+        const std::size_t blockCapacity =
+            geomThread_.pool.blockCapacity();
+
+        const std::size_t nBlocks =
+            (nGeoms + blockCapacity - 1) / blockCapacity;
+
+        geomThread_.pool.reserve(nBlocks);
+        edgeToCompute_.reserve(nGeoms);
+
+        std::size_t geomID = 0;
+
+        PoolIndex blockID = INVALID_POOL_INDEX;
+        ComputeGeom2D* block = nullptr;
+
+        for (const auto& edge : geometry.edges())
+        {
+            if (edge.deleted || !edge.vertex0 || !edge.vertex1)
+                continue;
+
+            const std::size_t k = geomID % blockCapacity;
+
+            if (k == 0)
+            {
+                blockID = geomThread_.pool.allocateBlock();
+                block = geomThread_.pool.getBlock(blockID);
+            }
+
+            ComputeGeom2D& g = block[k];
+
+            g.x0 = edge.vertex0->x;
+            g.y0 = edge.vertex0->y;
+            g.x1 = edge.vertex1->x;
+            g.y1 = edge.vertex1->y;
+
+            const double dx = g.x1 - g.x0;
+            const double dy = g.y1 - g.y0;
+
+            const double length = std::hypot(dx, dy);
+
+            if (length <= 0.0 || !std::isfinite(length))
+                return false;
+
+            g.nx = -dy / length;
+            g.ny =  dx / length;
+
+            g.boundaryFlags = edge.boundaryFlags;
+
+            edgeToCompute_[&edge] =
+                geomThread_.pool.globalIndex(blockID, k);
+
+            ++geomID;
+        }
+
+        geomThread_.nGeoms = geomID;
+
+        return true;
+    }
+
+    void ComputeMesh2D::cartesianToComputeCellFlags(const CartesianGrid& grid)
+    {
+        for (std::size_t j = 0; j < grid.ny(); ++j)
+        {
+            for (std::size_t i = 0; i < grid.nx(); ++i)
+            {
+                const std::size_t cartesianID =
+                    j * grid.nx() + i;
+
+                const PoolIndex computeID =
+                    cartesianToCompute_[cartesianID];
+
+                cellThread_.pool.getEntity(computeID).flag =
+                    grid.cellAt(i, j)->flag;
+            }
+        }
     }
 
     /* Classify the cells in the starting cartesian grid which contains geometry entities*/
@@ -49,27 +192,55 @@ namespace geom
                                              cellSize, grid.nx(), grid.ny()};
         
         /* call back lamda for updating cell insiide DDA algorithm */
-        cellVisitor visitor = [&grid](std::int32_t i, std::int32_t j, 
-                                      double, double) -> bool
+        auto visitor = [this, &grid](std::int32_t i, std::int32_t j, 
+                               double, double, PoolIndex geomIndex) -> bool
         {
             Cell* cell = grid.cellAt(i, j);
             if (cell)
                 setFlag(cell->flag, FLAG_GEOMETRY);
             else
                 return false;
+            
+
+            const std::size_t cartesianID =
+            static_cast<std::size_t>(j) * grid.nx() + i;
+
+            const PoolIndex computeID =
+                cartesianToCompute_[cartesianID];
+
+            ComputeCell2D& computeCell =
+                cellThread_.pool.getEntity(computeID);
+
+            geometryConnectivityPool_.insert(
+                computeCell.geometry, geomIndex);
+
             return true; // Continue traversal
+
+        };
+
+        auto edgeVisitor = [&visitor](PoolIndex geomIndex)
+        {
+            return [&visitor, geomIndex](std::int32_t i,
+                                        std::int32_t j,
+                                        double tEnter,
+                                        double tExit)
+            {
+                return visitor(i, j, tEnter, tExit, geomIndex);
+            };
         };
         
         /* Classify Loop Cells only */
-        classifyLoopCells(finalizedGeometry, visitor, gridDescriptor,
+        classifyLoopCells(finalizedGeometry, edgeVisitor, gridDescriptor,
                           polyLineMeshed, DDATraversalMode::Conservative);
 
         /* Flood fill cells */
         classifyComputeCells(finalizedGeometry, grid, gridDescriptor);
             
         /* Classify Remaining Polyline Cells */
-        classifyPolyLineCells(geometry, visitor, gridDescriptor,
+        classifyPolyLineCells(geometry, edgeVisitor, gridDescriptor,
                               polyLineMeshed, DDATraversalMode::Conservative);
+
+        cartesianToComputeCellFlags(grid);
     }
 
     /* function classifies interior cells using seed, looped geom cells and BFS flood fill*/
@@ -156,7 +327,7 @@ namespace geom
     }
 
     void ComputeMesh2D::classifyLoopCells(const FinalizedGeometry2D& finalizedGeometry,
-                                          cellVisitor& visitor, const GridDescriptor2D &gridDescriptor,
+                                          const edgeVisitorFactory& edgeVisitor, const GridDescriptor2D &gridDescriptor,
                                           loopPolyLineSet &polyLineMeshed, DDATraversalMode mode)
     {
 
@@ -178,13 +349,14 @@ namespace geom
                     if(edge == nullptr ||edge->deleted)
                         continue;
 
+                    const PoolIndex geomIndex = edgeToCompute_[edge];
                     const auto* v0 = edge->vertex0;
                     const auto* v1 = edge->vertex1;
                     if (v0 == nullptr || v1 == nullptr)
                         continue;
                     
                     TraverseDDA(gridDescriptor, v0->x, v0->y, v1->x, v1->y, 
-                                visitor, mode);
+                                edgeVisitor(geomIndex), mode);
 
                 }
             }
@@ -192,7 +364,7 @@ namespace geom
     }
 
 
-    void ComputeMesh2D::classifyPolyLineCells(const Geometry2D& geometry, cellVisitor& visitor, 
+    void ComputeMesh2D::classifyPolyLineCells(const Geometry2D& geometry, const edgeVisitorFactory& edgeVisitor, 
                                               const GridDescriptor2D &gridDescriptor,
                                               loopPolyLineSet &polyLineMeshed, DDATraversalMode mode)
     {
@@ -212,13 +384,14 @@ namespace geom
                     if(edge == nullptr ||edge->deleted)
                         continue;
 
+                    const PoolIndex geomIndex = edgeToCompute_[edge];
                     const auto* v0 = edge->vertex0;
                     const auto* v1 = edge->vertex1;
                     if (v0 == nullptr || v1 == nullptr)
                         continue;
                     
                     TraverseDDA(gridDescriptor, v0->x, v0->y, v1->x, v1->y, 
-                                visitor, mode);
+                                edgeVisitor(geomIndex), mode);
 
                 }
             }
@@ -280,6 +453,17 @@ namespace geom
     {
         for (auto& seed : regionSeeds_)
             seed.loops.clear();
+
+        cellThread_.pool.clear();
+        cellThread_.nCells = 0;
+
+        geomThread_.pool.clear();
+        geomThread_.nGeoms = 0;
+
+        geometryConnectivityPool_.clear();
+        cartesianToCompute_.clear();
+
+        edgeToCompute_.clear();
     }
 
     void ComputeMesh2D::setTargetCellSize(double size)

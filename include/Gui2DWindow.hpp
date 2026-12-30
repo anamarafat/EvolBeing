@@ -68,6 +68,7 @@ class Gui2DWindow : public QMainWindow
         void setupWorkflowTree(QWidget* panel);
         void finalizeGeometryForWorkflow();
         void generate_compute_mesh();
+        void validateComputeMeshFromMenu();
         void updateGenerateMeshAction();
         void invalidateFinalizedGeometry();
         void refreshGeometryLoopsTree();

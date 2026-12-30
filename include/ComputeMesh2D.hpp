@@ -1,9 +1,11 @@
 #pragma once
 #include "Geometry2D.hpp"
 #include "CartesianGrid.hpp"
+#include "ComputeEntities2D.hpp"
 
 #include <functional>
 #include <unordered_set>
+#include <unordered_map>
 
 namespace geom
 {
@@ -22,6 +24,18 @@ namespace geom
         RegionPoint2D vertex;
         RegionSeedType type;
         std::vector<const GeometryLoop2D*> loops;
+    };
+
+    struct ComputeCellThread
+    {
+        MemoryPool<ComputeCell2D, 256> pool;
+        std::size_t nCells = 0;
+    };
+
+    struct ComputeGeomThread
+    {
+        MemoryPool<ComputeGeom2D, 128> pool;
+        std::size_t nGeoms = 0;
     };
 
     struct GridDescriptor2D;
@@ -57,8 +71,10 @@ namespace geom
             void setLogger(std::function<void(const std::string&)> logger);
 
         private:
-            using cellVisitor = std::function<bool(std::int32_t, std::int32_t, 
-                                                   double, double)>;
+            
+            using ddaVisitor = std::function<bool(std::int32_t, std::int32_t, 
+                                                  double, double)>;
+            using edgeVisitorFactory = std::function<ddaVisitor(PoolIndex)>;
             using loopPolyLineSet = std::unordered_set<const Polyline2D*>;
 
             std::function<void(const std::string&)> logger_;
@@ -69,21 +85,28 @@ namespace geom
             bool generateCartesianComuteMesh(CartesianGrid& grid, const GeometryLoop2D* loop,
                                              const double cellSize);
             const GeometryLoop2D* largestSeededLoop();
+            bool initializeComputeCells(const CartesianGrid& grid);
+            bool initializeComputeGeometry(const Geometry2D& geometry);
             void classifyCells(const Geometry2D& geometry, CartesianGrid& grid,
                                const FinalizedGeometry2D& finalizedGeometry, const double cellSize);
             void classifyLoopCells(const FinalizedGeometry2D& finalizedGeometry, 
-                                   cellVisitor& visitor, const GridDescriptor2D &gridDescriptor,
+                                   const edgeVisitorFactory& edgeVisitor, const GridDescriptor2D &gridDescriptor,
                                    loopPolyLineSet &polyLineMeshed, DDATraversalMode mode);
-            void classifyPolyLineCells(const Geometry2D& geometry, cellVisitor& visitor, 
+            void classifyPolyLineCells(const Geometry2D& geometry, const edgeVisitorFactory& edgeVisitor, 
                                        const GridDescriptor2D &gridDescriptor,
                                        loopPolyLineSet &polyLineMeshed, DDATraversalMode mode);
             void classifyComputeCells(const FinalizedGeometry2D& finalizedGeometry,
                                       CartesianGrid& grid, const GridDescriptor2D& gridDescriptor);
+            void cartesianToComputeCellFlags(const CartesianGrid& grid);
             
             double targetCellSize_ = 1.0;
             std::vector<RegionSeed> regionSeeds_;
             std::uint32_t nextRegionId_ = 1;
-
+            ComputeCellThread cellThread_;
+            ComputeGeomThread geomThread_;
+            ConnectivityPool<4> geometryConnectivityPool_;
+            std::vector<PoolIndex> cartesianToCompute_;
+            std::unordered_map<const GeometryEdge2D*, PoolIndex> edgeToCompute_;
 
     };
 

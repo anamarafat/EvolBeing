@@ -1,5 +1,6 @@
 #include "Gui2DWindow.hpp"
 #include "MeshGraphicsView.hpp"
+#include "PoolValidation.hpp"
 
 #include <QGraphicsScene>
 #include <QGraphicsView>
@@ -685,6 +686,38 @@ void Gui2DWindow::generate_compute_mesh()
     clearSelectionHighlight(); // Mesh regeneration invalidates entity pointers.
     redrawMeshGraphics(); // Also display the current grid on failure.
     if (!success && replayingScript_) throw std::runtime_error("Compute Mesh failed");
+}
+
+void Gui2DWindow::validateComputeMeshFromMenu()
+{
+    if (!geometryFinalized_ || !meshClassificationValid_)
+    {
+        outputText_->append("Generate the compute mesh before validation.");
+        return;
+    }
+
+    outputText_->append("========== COMPUTE MESH VALIDATION ==========");
+    outputText_->append("Running MemoryPool and ConnectivityPool unit tests (temporary test data)...");
+
+    const auto results = geom::runPoolUnitTests();
+    std::size_t failures = 0;
+    for (const auto& result : results)
+    {
+        const QString name = QString::fromStdString(result.name).toHtmlEscaped();
+        if (result.passed)
+            outputText_->append("[PASS] " + name);
+        else
+        {
+            ++failures;
+            outputText_->append("[FAIL] " + name + ": " +
+                                QString::fromStdString(result.error).toHtmlEscaped());
+        }
+    }
+
+    outputText_->append(QString("Pool unit tests: %1 passed, %2 failed.")
+        .arg(static_cast<qulonglong>(results.size() - failures))
+        .arg(static_cast<qulonglong>(failures)));
+    outputText_->append("Generated mesh data has not been checked.");
 }
 
 void Gui2DWindow::updateGenerateMeshAction()
@@ -1984,6 +2017,9 @@ void Gui2DWindow::showGeometryContextMenu(
     }
     if (item == computeMeshNode_) {
         menu.addAction("New Region...", this, &Gui2DWindow::createRegion);
+        auto* validate = menu.addAction("Validate Compute Mesh", this,
+                                        &Gui2DWindow::validateComputeMeshFromMenu);
+        validate->setEnabled(meshClassificationValid_);
         menu.exec(workflowTree_->viewport()->mapToGlobal(pos));
         return;
     }
